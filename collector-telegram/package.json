@@ -1,0 +1,16 @@
+{
+  "name": "spark-telegram-collector",
+  "private": true,
+  "type": "module",
+  "description": "Read-only MTProto collector that forwards whitelisted project groups to Spark",
+  "scripts": {
+    "list": "node index.mjs --list",
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "telegram": "^2.26.22"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

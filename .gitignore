@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+
+# Secrets (local copy of the Worker secrets)
+.dev.vars
+.env*
+.wrangler/
+*.tsbuildinfo
+.claude/
+
+# Telegram collector: the session never leaves the machine it runs on
+collector-telegram/session.txt
+collector-telegram/whitelist.json

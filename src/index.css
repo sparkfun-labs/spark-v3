@@ -1,0 +1,297 @@
+@import url('https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700,900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap');
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Spark tokens (from Sparkv2 / justspark.fun). Dark is the default theme. */
+:root {
+  color-scheme: light;
+  --bg: #faf7f2;
+  --card: #ffffff;
+  --surface: rgb(60 40 20 / 0.035);
+  --surface-hover: rgb(60 40 20 / 0.065);
+  --line: rgb(60 40 20 / 0.09);
+  --ink: #14110e;
+  --muted: #6b645c;
+  --art: #f2ece3;
+  --glow: rgb(245 145 34 / 0.34);
+  --planet: #fffaf3;
+  --star: rgb(60 40 20 / 0.18);
+  --sh-card: 0 1px 2px rgb(10 10 10 / 0.06), 0 16px 36px -18px rgb(10 10 10 / 0.18);
+  --sh-float: 0 8px 20px 0 rgb(10 10 10 / 0.16);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #000000;
+  --card: #0c0c0c;
+  --surface: rgb(255 255 255 / 0.05);
+  --surface-hover: rgb(255 255 255 / 0.08);
+  --line: rgb(255 255 255 / 0.08);
+  --ink: #ffffff;
+  --muted: #828282;
+  --art: #161616;
+  --glow: rgb(245 145 34 / 0.3);
+  --planet: #070401;
+  --star: rgb(255 255 255 / 0.55);
+  --sh-card: 0 0 0 1px rgb(255 255 255 / 0.02);
+  --sh-float: 0 8px 20px 0 rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --font-sans: 'Satoshi', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, Menlo, monospace;
+
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-art: var(--art);
+  --color-brand: #f59122;
+  --color-brand-dark: #f85e1b;
+  --color-success: #00b078;
+  --color-error: #d64853;
+  --color-telegram: #229ed9;
+
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  --shadow-card: var(--sh-card);
+  --shadow-float: var(--sh-float);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-bg font-sans text-ink antialiased;
+    transition: background-color 0.3s ease;
+  }
+  ::selection {
+    background: rgb(245 145 34 / 0.25);
+  }
+  button:not(:disabled),
+  [role='button'] {
+    cursor: pointer;
+  }
+}
+
+@utility bg-brand-gradient {
+  background-image: linear-gradient(90deg, #f59122, #f85e1b);
+}
+
+@utility text-brand-gradient {
+  background-image: linear-gradient(90deg, #f59122, #f85e1b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-bottom: 0.08em;
+}
+
+.glow {
+  background: radial-gradient(circle, var(--glow) 0%, transparent 72%);
+  filter: blur(110px);
+}
+
+/* ---------- Hero: starfield + rising orange horizon ---------- */
+.stars {
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 28% 62%, var(--star), transparent 60%),
+    radial-gradient(1.5px 1.5px at 44% 26%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 61% 12%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 73% 48%, var(--star), transparent 60%),
+    radial-gradient(1.5px 1.5px at 86% 22%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 93% 66%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 5% 78%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 52% 80%, var(--star), transparent 60%),
+    radial-gradient(1px 1px at 36% 6%, var(--star), transparent 60%);
+  background-size: 520px 420px;
+  animation: twinkle 7s ease-in-out infinite alternate;
+}
+@keyframes twinkle {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+.horizon {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: max(2600px, 210vw);
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  transform: translate(-50%, -240px);
+  background: radial-gradient(circle at 50% 0%, rgb(245 145 34 / 0.12), var(--planet) 18%);
+  box-shadow:
+    0 -1px 0 0 rgb(255 196 120 / 0.95),
+    0 -10px 40px 2px rgb(245 145 34 / 0.65),
+    0 -50px 160px 40px rgb(248 94 27 / 0.32),
+    0 -140px 320px 120px rgb(245 145 34 / 0.12),
+    inset 0 24px 70px -16px rgb(245 145 34 / 0.55);
+  animation: rise-horizon 1.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes rise-horizon {
+  from { transform: translate(-50%, -80px); opacity: 0; }
+  to { transform: translate(-50%, -240px); opacity: 1; }
+}
+
+/* A small flare where the sun breaks the horizon */
+.flare {
+  background: radial-gradient(ellipse at center, rgb(255 214 160 / 0.95) 0%, rgb(245 145 34 / 0.55) 22%, transparent 70%);
+  filter: blur(6px);
+}
+
+/* ---------- Motion ---------- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+.rise {
+  animation: rise 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.floaty {
+  animation: floaty 6s ease-in-out infinite;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+.reveal-stagger > * {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reveal-stagger.is-visible > * {
+  opacity: 1;
+  transform: none;
+}
+.reveal-stagger.is-visible > *:nth-child(2) { transition-delay: 80ms; }
+.reveal-stagger.is-visible > *:nth-child(3) { transition-delay: 160ms; }
+.reveal-stagger.is-visible > *:nth-child(4) { transition-delay: 240ms; }
+.reveal-stagger.is-visible > *:nth-child(5) { transition-delay: 320ms; }
+.reveal-stagger.is-visible > *:nth-child(6) { transition-delay: 400ms; }
+
+/* Device mockup tilts flat as it scrolls in */
+.tilt-in {
+  transform: perspective(1600px) rotateX(18deg) scale(0.94) translateY(40px);
+  opacity: 0.4;
+  transition: transform 1.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 1.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.tilt-in.is-visible {
+  transform: none;
+  opacity: 1;
+}
+
+@keyframes pulse-dot {
+  0% { box-shadow: 0 0 0 0 rgb(245 145 34 / 0.5); }
+  100% { box-shadow: 0 0 0 7px rgb(245 145 34 / 0); }
+}
+.live-dot {
+  animation: pulse-dot 1.8s ease-out infinite;
+}
+
+@keyframes marquee-left {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+.marquee-track {
+  animation: marquee-left 48s linear infinite;
+}
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+/* Chart line draws itself */
+.draw {
+  stroke-dasharray: 1600;
+  stroke-dashoffset: 1600;
+  transition: stroke-dashoffset 2.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.is-visible .draw {
+  stroke-dashoffset: 0;
+}
+
+/* Orbit of idea avatars in the closing section */
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes spin-rev {
+  to { transform: rotate(-360deg); }
+}
+.orbit {
+  animation: spin 60s linear infinite;
+}
+.orbit.slow {
+  animation-duration: 90s;
+  animation-direction: reverse;
+}
+.orbit > .sat {
+  animation: spin-rev 60s linear infinite;
+}
+.orbit.slow > .sat {
+  animation: spin 90s linear infinite;
+}
+
+/* Gradient hairline border for the Spark column */
+.gradient-border {
+  position: relative;
+}
+.gradient-border::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(160deg, #f59122, rgb(248 94 27 / 0.2) 45%, transparent 70%, rgb(245 145 34 / 0.6));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .floaty, .horizon, .stars, .live-dot, .marquee-track, .orbit, .orbit > .sat {
+    animation: none;
+  }
+  .reveal, .reveal-stagger > *, .tilt-in {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .draw {
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+}
+
+/* ---------- Investor tracker (/app): sheet and modal motion, same easing as the site ---------- */
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.sheet { animation: sheet-up 0.32s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@media (min-width: 768px) { .sheet { animation: pop-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) both; } }
+.fade { animation: fade-in 0.2s ease both; }
+@keyframes page-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* backwards, not both: a transform kept after the animation would trap fixed sheets and bars inside the page */
+.page-enter { animation: page-enter 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .sheet, .fade { animation: none; }
+}

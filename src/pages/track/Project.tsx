@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { ErrorNote } from '../../components/track/bits'
 import { CoinIcon, NewsCard, SourceSheet } from '../../components/track/news'
+import { XSentiment } from '../../components/track/sentiment'
 import { NA, fmtDate, fmtNum, fmtPct, fmtPrice, fmtUsd, sinceEntry, useApi, useUser, utcStamp, type News } from '../../lib/track'
 import { LevelDetail, LevelSources, type Detail } from './ProjectDetail'
 
@@ -130,6 +131,19 @@ export default function Project() {
           </p>
         )}
       </section>
+
+      {/* What X is saying, from Grok's weekly read */}
+      {data.sentiment && (
+        <section className="mt-14 md:mt-20">
+          <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:gap-4">
+            <h2 className="text-2xl leading-tight font-bold md:text-[32px]">On X this week</h2>
+            <p className="text-[15px] text-muted">Grok reads the last 7 days of posts every Monday.</p>
+          </div>
+          <div className="mt-6">
+            <XSentiment s={data.sentiment} />
+          </div>
+        </section>
+      )}
 
       {/* Everything else, folded */}
       <details className="group mt-14 rounded-2xl border border-line bg-card shadow-card md:mt-20">

@@ -2,8 +2,8 @@ import type { Env, Project } from '../env'
 import { Budget, day, getJson, insertItems } from '../lib'
 
 /**
- * Daily read of what X is discussing about a project, through xAI's X Search tool.
- * Stored as one "sentiment" item per project per day; it feeds the report like any other source.
+ * Weekly read of what X is discussing about a project, through xAI's X Search tool.
+ * Stored as one "sentiment" item per project per run; it feeds the weekly summaries like any other source.
  */
 export async function collectSentiment(env: Env, budget: Budget, p: Project) {
   if (!env.XAI_API_KEY) return

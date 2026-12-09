@@ -43,7 +43,8 @@ export const TASKS: Task[] = [
   { name: 'ico_wallets', period: 'week', scope: 'enabled', run: (env, b, p) => syncIcoWallets(env, b, p!) },
   { name: 'daily_data', period: 'day', at: 6, scope: 'catalog', cost: 12, run: (env, b, p) => collectDaily(env, b, p!) },
   { name: 'conviction', period: 'day', at: 6, after: ['holders', 'ico_wallets', 'daily_data'], run: (env) => computeConviction(env) },
-  { name: 'grok', period: 'day', at: 7, scope: 'enabled', needs: (e) => !!e.XAI_API_KEY, run: (env, b, p) => collectSentiment(env, b, p!) },
+  // Weekly: each call reads the last 7 days of X and only feeds the weekly summaries (about $0.25-0.40 per call)
+  { name: 'grok', period: 'week', at: 6, scope: 'enabled', needs: (e) => !!e.XAI_API_KEY, run: (env, b, p) => collectSentiment(env, b, p!) },
   { name: 'helius_fill', period: 'day', at: 7, after: ['holders'], needs: (e) => !!e.HELIUS_API_KEY, run: (env) => fillQueue(env) },
   { name: 'helius_work', period: 'tick', needs: (e) => !!e.HELIUS_API_KEY, run: (env, b) => workQueue(env, b) },
   {
@@ -51,7 +52,7 @@ export const TASKS: Task[] = [
     period: 'week',
     at: 7,
     scope: 'enabled',
-    after: ['conviction'],
+    after: ['conviction', 'grok'],
     run: (env, _b, p) => {
       const { start, end } = periodFor()
       return summarize(env, p!, start, end)

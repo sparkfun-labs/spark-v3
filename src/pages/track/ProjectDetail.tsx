@@ -1,4 +1,3 @@
-import type { Sentiment } from '../../components/track/sentiment'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cx } from '../../components/ui'
@@ -60,7 +59,6 @@ export type Detail = {
   distribution: { categories: { allocation: string; percentage: string }[] } | null
   cross: { day: string; scanned: number; tokens: { symbol: string; mint: string; holders: number; value_usd: number | null; watched: number; category: string | null }[] } | null
   sources7d: { source: string; n: number; kept: number }[]
-  sentiment: Sentiment | null
 }
 
 export function LevelDetail({ data }: { data: Detail }) {

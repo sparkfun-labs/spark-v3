@@ -13,10 +13,10 @@ Un cron toutes les 10 minutes lance `worker/scheduler.ts`. Chaque passage a un b
 | Rythme | Ce qui est fait |
 |---|---|
 | 10 min | tri du bruit, thèmes, score, alertes, envoi des alertes |
-| 1 h | chiffres 01Resolved des projets suivis, propositions, X des comptes projet et équipe, canal Telegram public |
-| 3 h | recherche X, chiffres des autres projets du catalogue |
+| 1 h | chiffres 01Resolved des projets suivis, propositions, tous les nouveaux tweets des comptes projet et équipe (on remonte page par page jusqu'au dernier tweet déjà enregistré), canal Telegram public |
+| 3 h | recherche X : ce que les autres comptes disent du projet, depuis le dernier post enregistré, puis tri du bruit par nos propres règles ; chiffres des autres projets du catalogue |
 | jour | catalogue (5 h UTC), snapshot holders + données 01Resolved (6 h), conviction, Helius (7 h) |
-| semaine | sentiment Grok sur X (lundi 6 h UTC), puis résumés IA par projet et brouillon du rapport (lundi 7 h UTC) |
+| semaine | résumés IA par projet et brouillon du rapport (lundi 7 h UTC) |
 
 Le rapport reste en **brouillon** tant que personne ne l'a validé sur `/app/report` (connecté avec le jeton admin). Après validation, le bouton « Envoyer aux abonnés » l'envoie sur Telegram et par e-mail.
 
@@ -27,11 +27,10 @@ Toutes les clés sont des secrets du Worker (`wrangler secret put NOM`) et, en l
 | Secret | Rôle | État |
 |---|---|---|
 | `RESOLVED_API_KEY` | 01Resolved (300 requêtes/min, expire le 31/12/2026) | en place |
-| `TWITTERAPI_KEY` | TwitterAPI.io | en place |
+| `TWITTERAPI_KEY` | TwitterAPI.io : comptes projet et équipe, recherche X (0,15 $ pour 1 000 tweets, 0,00015 $ minimum par appel) | en place |
 | `HELIUS_API_KEY` | Helius | en place |
 | `ADMIN_TOKEN`, `INGEST_TOKEN` | admin du site, envoi des messages Telegram par le collecteur | générés, en place |
 | `ANTHROPIC_API_KEY` | résumés IA (Claude). Sans elle, résumé sans IA bien plus pauvre | en place |
-| `XAI_API_KEY` | Grok : sentiment sur X, une fois par semaine (≈ 0,25 à 0,40 $ par coin et par appel) | en place |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | bot de notifications | **à ajouter** |
 | `RESEND_API_KEY`, `EMAIL_FROM` | e-mails | **à ajouter** |
 

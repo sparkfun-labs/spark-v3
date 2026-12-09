@@ -128,7 +128,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const p = await env.DB.prepare('SELECT * FROM projects WHERE slug = ?').bind(hit[1]).first<Project>()
     if (!p) return err('unknown project', 404)
     const since30 = new Date(Date.now() - 30 * 86400000).toISOString()
-    const [metrics, history, proposals, conviction, summary, alerts, chart, tranches, pkg, treasury, revenues, expenses, growth, distribution, cross, counts, grok] = await Promise.all([
+    const [metrics, history, proposals, conviction, summary, alerts, chart, tranches, pkg, treasury, revenues, expenses, growth, distribution, cross, counts] = await Promise.all([
       env.DB.prepare('SELECT * FROM metrics WHERE slug = ? ORDER BY ts DESC LIMIT 1').bind(p.slug).first(),
       env.DB.prepare('SELECT ts, price, nav, nav_as, premium_pct, holders FROM metrics WHERE slug = ? AND ts > ? ORDER BY ts').bind(p.slug, since30).all(),
       env.DB.prepare('SELECT * FROM proposals WHERE slug = ? ORDER BY created_at DESC LIMIT 12').bind(p.slug).all(),
@@ -145,9 +145,6 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       getCache(env, `distribution:${p.slug}`),
       crossHoldings(env, p.slug),
       env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(CASE WHEN noise IS NULL THEN 1 ELSE 0 END) AS kept FROM items WHERE slug = ? AND ts > ? GROUP BY source`).bind(p.slug, new Date(Date.now() - 7 * 86400000).toISOString()).all(),
-
-      // Latest weekly read of X by Grok, shown while it is under two weeks old
-      env.DB.prepare(`SELECT ts, url, meta FROM items WHERE slug = ? AND source = 'grok' AND ts > ? ORDER BY ts DESC LIMIT 1`).bind(p.slug, new Date(Date.now() - 14 * 86400000).toISOString()).first<{ ts: string; url: string | null; meta: string }>(),
     ])
     const tr = treasury?.value
     const firstSnapshot = await env.DB.prepare('SELECT MIN(day) AS day FROM holder_snapshots WHERE slug = ?').bind(p.slug).first<{ day: string | null }>()
@@ -194,7 +191,6 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         distribution: distribution?.value ?? null,
         cross,
         sources7d: counts.results,
-        sentiment: grok ? sentimentOf(grok) : null,
       },
       200,
       60,
@@ -347,7 +343,6 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         resolved: !!env.RESOLVED_API_KEY,
         x: !!env.TWITTERAPI_KEY,
         helius: !!env.HELIUS_API_KEY,
-        grok: !!env.XAI_API_KEY,
         claude: !!env.ANTHROPIC_API_KEY,
         telegramBot: !!env.TELEGRAM_BOT_TOKEN,
       },
@@ -470,21 +465,3 @@ async function getUser(env: Env, id: string) {
   return { id: u.id, wallet: u.wallet, email: u.email, telegramLinked: !!u.telegram_chat_id, follows: json<string[]>(u.follows, []), notifyWeekly: !!u.notify_weekly, notifyAlerts: !!u.notify_alerts }
 }
 
-const SENTIMENTS = ['positive', 'neutral', 'negative', 'mixed']
-const isPost = (u: unknown): u is string => typeof u === 'string' && /^https:\/\/(x|twitter)\.com\/\w+\/status\/\d+/.test(u)
-
-/** Grok's stored answer, trimmed to what the project page shows */
-function sentimentOf(row: { ts: string; meta: string }) {
-  const m = json<any>(row.meta, {})
-  if (!m.summary) return null
-  return {
-    ts: row.ts,
-    sentiment: SENTIMENTS.includes(m.sentiment) ? m.sentiment : 'mixed',
-    summary: String(m.summary),
-    topics: (Array.isArray(m.topics) ? m.topics : [])
-      .filter((t: any) => t?.topic)
-      .slice(0, 4)
-      .map((t: any) => ({ topic: String(t.topic), detail: t.detail ? String(t.detail) : null, posts: (Array.isArray(t.posts) ? t.posts : []).filter(isPost).slice(0, 3) })),
-    concerns: (Array.isArray(m.concerns) ? m.concerns : []).filter((c: unknown) => typeof c === 'string' && c).slice(0, 3),
-  }
-}

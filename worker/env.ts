@@ -6,7 +6,6 @@ export interface Env {
   RESOLVED_API_KEY: string
   TWITTERAPI_KEY?: string
   HELIUS_API_KEY?: string
-  XAI_API_KEY?: string
 
   // Summaries
   ANTHROPIC_API_KEY?: string

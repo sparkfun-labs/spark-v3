@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Eyebrow, cx } from '../../components/ui'
 import { Card, ProjectIcon } from '../../components/track/bits'
-import { label, useApi, useUser, type ProjectRow } from '../../lib/track'
+import { label, shortAddr, useApi, useUser, type ProjectRow } from '../../lib/track'
 
 type Config = { telegramBot: string | null; email: boolean; sources: Record<string, boolean> }
 
@@ -11,7 +11,6 @@ export default function Settings() {
   const config = useApi<Config>('/api/config', { ttl: 300_000 })
   const projects = useApi<ProjectRow[]>('/api/projects')
   const [email, setEmail] = useState(user.email ?? '')
-  const [wallet, setWallet] = useState(user.wallet ?? '')
 
   // Coming back from Telegram: check whether the link went through
   useEffect(() => {
@@ -106,19 +105,16 @@ export default function Settings() {
         </div>
       </Card>
 
-      <Card title="Wallet (optional)">
-        <p className="text-sm text-muted">To find the projects you hold automatically. Read only, nothing is signed.</p>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={wallet}
-            onChange={(e) => setWallet(e.target.value.trim())}
-            placeholder="Solana address"
-            className="h-10 flex-1 rounded-xl border border-line bg-surface px-3 font-mono text-sm outline-none focus:border-brand"
-          />
-          <button onClick={() => update({ wallet: wallet || null })} className="h-10 rounded-xl bg-ink px-4 text-sm font-bold text-bg">
-            {user.wallet === (wallet || null) ? 'Saved' : 'Save'}
-          </button>
-        </div>
+      <Card title="Wallets" aside={<Link to="/app/track" className="font-bold text-brand">Manage</Link>}>
+        {(user.wallets ?? []).length ? (
+          <ul className="space-y-1 font-mono text-sm">
+            {(user.wallets ?? []).map((w) => (
+              <li key={w}>{shortAddr(w)}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No wallet yet. Add one in Track coins to find the coins you hold. Read only, nothing is signed.</p>
+        )}
       </Card>
 
       <p className="text-xs text-muted">

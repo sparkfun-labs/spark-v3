@@ -63,8 +63,6 @@ export type Detail = {
 
 export function LevelDetail({ data }: { data: Detail }) {
   const s = data.summary
-  const chart = (data.chart ?? []).filter((c) => c[1] != null)
-  const navPoints = chart.filter((c) => c[2] != null)
   return (
     <div className="space-y-6">
       {s && s.themes.length > 0 && (
@@ -83,31 +81,37 @@ export function LevelDetail({ data }: { data: Detail }) {
         </div>
       )}
 
-      {data.project.kind === 'ownership' && (
-        <Card title="Price and NAV per token" aside="3 months · 01Resolved">
-          <LineChart
-            format={(v) => fmtPrice(v) ?? ''}
-            series={[
-              { name: 'Price', color: '#f59122', points: chart.map((c) => [Date.parse(c[0]), c[1] as number]) },
-              { name: 'NAV / token', color: '#00b078', dashed: true, points: navPoints.map((c) => [Date.parse(c[0]), c[2] as number]) },
-            ]}
-          />
-          <p className="mt-3 text-xs text-muted">
-            Above the green line, the token trades for more than its share of the treasury. Below it, the treasury is worth more than the price: that is the
-            protection if the project is liquidated.
-          </p>
-        </Card>
-      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <TreasuryCard data={data} />
         <ConvictionCard data={data} />
-        <Governance proposals={data.proposals} />
         <TeamCard data={data} />
         <CrossCard data={data} />
         <RevenueCard data={data} />
       </div>
     </div>
+  )
+}
+
+/** Price against NAV per token, shown on the project page itself */
+export function PriceChart({ data }: { data: Detail }) {
+  const chart = (data.chart ?? []).filter((c) => c[1] != null)
+  const navPoints = chart.filter((c) => c[2] != null)
+  if (data.project.kind !== 'ownership' || !chart.length) return null
+  return (
+    <Card title="Price and NAV per token" aside="3 months · 01Resolved">
+      <LineChart
+        format={(v) => fmtPrice(v) ?? ''}
+        series={[
+          { name: 'Price', color: '#f59122', points: chart.map((c) => [Date.parse(c[0]), c[1] as number]) },
+          { name: 'NAV / token', color: '#00b078', dashed: true, points: navPoints.map((c) => [Date.parse(c[0]), c[2] as number]) },
+        ]}
+      />
+      <p className="mt-3 text-xs text-muted">
+        Above the green line, the token trades for more than its share of the treasury. Below it, the treasury is worth more than the price: that is the
+        protection if the project is liquidated.
+      </p>
+    </Card>
   )
 }
 
@@ -208,30 +212,31 @@ function ConvictionCard({ data }: { data: Detail }) {
   )
 }
 
-function Governance({ proposals, compact }: { proposals: Detail['proposals']; compact?: boolean }) {
+/** Latest decision markets, newest first */
+export function ProposalList({ proposals, compact }: { proposals: Detail['proposals']; compact?: boolean }) {
   return (
-    <Card title="Governance" aside="decision markets">
+    <>
       {!proposals.length ? (
         <Empty>No recent proposal.</Empty>
       ) : (
         <ul className="divide-y divide-line">
           {proposals.map((x) => (
-            <li key={x.pubkey} className="py-2.5 first:pt-0 last:pb-0">
+            <li key={x.pubkey} className="py-3.5 first:pt-0 last:pb-0">
               <div className="flex items-start gap-2">
                 <span
                   className={cx(
-                    'mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] uppercase',
-                    x.status === 'live' ? 'bg-brand/15 text-brand' : x.result === 'approved' ? 'bg-success/12 text-success' : x.result === 'rejected' ? 'bg-error/12 text-error' : 'bg-surface-hover text-muted',
+                    'mt-px inline-flex shrink-0 items-center rounded-full border border-line px-2 py-1 text-xs leading-none font-medium uppercase',
+                    x.status === 'live' ? 'bg-brand/10 text-brand-dark' : x.result === 'approved' ? 'bg-success/10 text-success' : x.result === 'rejected' ? 'bg-error/10 text-error' : 'bg-surface-hover text-muted',
                   )}
                 >
                   {x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : x.status}
                 </span>
-                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className="text-sm font-medium hover:underline">
+                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className="text-[15px] leading-snug font-bold hover:underline">
                   {x.title}
                 </a>
               </div>
               {!compact && (
-                <p className="mt-1 pl-[3px] font-mono text-[11px] text-muted">
+                <p className="mt-1.5 font-mono text-[12px] text-muted">
                   {x.status === 'live' ? `closes ${fmtDate(x.ends_at, true)}` : fmtDate(x.ends_at)} · {fmtUsd(x.volume) ?? '—'} · {x.traders ?? '—'} {x.traders === 1 ? 'trader' : 'traders'}
                   {x.spread != null && ` · pass/fail spread ${x.spread.toFixed(1)}%`}
                 </p>
@@ -240,7 +245,7 @@ function Governance({ proposals, compact }: { proposals: Detail['proposals']; co
           ))}
         </ul>
       )}
-    </Card>
+    </>
   )
 }
 

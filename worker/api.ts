@@ -310,8 +310,15 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     return ok((await q.all()).results)
   }
 
+  // One wallet, read fresh from 01Resolved (adding a wallet or the Refresh button)
   hit = m(/^\/api\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})$/)
-  if (hit && method === 'GET') return ok(await walletHoldings(env, hit[1]))
+  if (hit && method === 'GET') return ok(await syncWallet(env, hit[1]))
+
+  // The investor's wallets: stored balances, resynced when older than an hour
+  if (path === '/api/holdings' && method === 'GET') {
+    const wallets = [...new Set((url.searchParams.get('wallets') ?? '').split(',').filter(isWallet))].slice(0, MAX_WALLETS)
+    return ok(await Promise.all(wallets.map((w) => storedWallet(env, w))))
+  }
 
   /* ---------- Users (anonymous id kept in the browser) ---------- */
 
@@ -319,13 +326,14 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const body = (await req.json().catch(() => ({}))) as any
     const id = typeof body.id === 'string' && isId(body.id) ? body.id : crypto.randomUUID()
     const follows = Array.isArray(body.follows) ? body.follows.filter((s: unknown) => typeof s === 'string').slice(0, 50) : []
-    const wallet = typeof body.wallet === 'string' && isWallet(body.wallet) ? body.wallet : null
+    const wallets = Array.isArray(body.wallets) ? [...new Set(body.wallets.filter((w: unknown) => typeof w === 'string' && isWallet(w)))].slice(0, MAX_WALLETS) : []
+    const wallet = (wallets[0] as string | undefined) ?? (typeof body.wallet === 'string' && isWallet(body.wallet) ? body.wallet : null)
     const email = typeof body.email === 'string' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email) ? body.email.slice(0, 200) : null
     await env.DB.prepare(
-      `INSERT INTO users (id, wallet, email, follows, notify_weekly, notify_alerts, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
-       ON CONFLICT(id) DO UPDATE SET wallet = ?2, email = ?3, follows = ?4, notify_weekly = ?5, notify_alerts = ?6, updated_at = ?7`,
+      `INSERT INTO users (id, wallet, wallets, email, follows, notify_weekly, notify_alerts, created_at, updated_at) VALUES (?1, ?2, ?8, ?3, ?4, ?5, ?6, ?7, ?7)
+       ON CONFLICT(id) DO UPDATE SET wallet = ?2, wallets = ?8, email = ?3, follows = ?4, notify_weekly = ?5, notify_alerts = ?6, updated_at = ?7`,
     )
-      .bind(id, wallet, email, JSON.stringify(follows), body.notifyWeekly === false ? 0 : 1, body.notifyAlerts === false ? 0 : 1, now())
+      .bind(id, wallet, email, JSON.stringify(follows), body.notifyWeekly === false ? 0 : 1, body.notifyAlerts === false ? 0 : 1, now(), JSON.stringify(wallets))
       .run()
     return ok(await getUser(env, id))
   }
@@ -460,8 +468,38 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 }
 
 async function getUser(env: Env, id: string) {
-  const u = await env.DB.prepare('SELECT id, wallet, email, telegram_chat_id, follows, notify_weekly, notify_alerts FROM users WHERE id = ?').bind(id).first<any>()
+  const u = await env.DB.prepare('SELECT id, wallet, wallets, email, telegram_chat_id, follows, notify_weekly, notify_alerts FROM users WHERE id = ?').bind(id).first<any>()
   if (!u) return null
-  return { id: u.id, wallet: u.wallet, email: u.email, telegramLinked: !!u.telegram_chat_id, follows: json<string[]>(u.follows, []), notifyWeekly: !!u.notify_weekly, notifyAlerts: !!u.notify_alerts }
+  return { id: u.id, wallet: u.wallet, wallets: json<string[]>(u.wallets, []), email: u.email, telegramLinked: !!u.telegram_chat_id, follows: json<string[]>(u.follows, []), notifyWeekly: !!u.notify_weekly, notifyAlerts: !!u.notify_alerts }
 }
 
+/* ---------- Wallet balances (read-only, kept per wallet on the server) ---------- */
+
+const MAX_WALLETS = 10
+const WALLET_TTL = 3600000
+
+async function syncWallet(env: Env, wallet: string) {
+  const coins = await walletHoldings(env, wallet)
+  const syncedAt = now()
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM wallet_holdings WHERE wallet = ?').bind(wallet),
+    ...coins.map((c) => env.DB.prepare('INSERT INTO wallet_holdings (wallet, slug, balance, value) VALUES (?, ?, ?, ?)').bind(wallet, c.slug, c.balance, c.value)),
+    env.DB.prepare('INSERT INTO wallet_syncs (wallet, synced_at) VALUES (?1, ?2) ON CONFLICT(wallet) DO UPDATE SET synced_at = ?2').bind(wallet, syncedAt),
+  ])
+  return { wallet, syncedAt, coins: coins.map(({ slug, balance, value }) => ({ slug, balance, value })) }
+}
+
+async function storedWallet(env: Env, wallet: string) {
+  const s = await env.DB.prepare('SELECT synced_at FROM wallet_syncs WHERE wallet = ?').bind(wallet).first<{ synced_at: string }>()
+  if (!s || Date.now() - Date.parse(s.synced_at) > WALLET_TTL) {
+    try {
+      return await syncWallet(env, wallet)
+    } catch (e) {
+      // 01Resolved unavailable: fall back to the last stored balances
+      console.error('wallet sync failed', e)
+      if (!s) return { wallet, syncedAt: null, coins: [], error: 'Balances could not be read right now.' }
+    }
+  }
+  const { results } = await env.DB.prepare('SELECT slug, balance, value FROM wallet_holdings WHERE wallet = ? ORDER BY value DESC').bind(wallet).all()
+  return { wallet, syncedAt: s!.synced_at, coins: results }
+}

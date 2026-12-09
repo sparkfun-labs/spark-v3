@@ -238,8 +238,28 @@ export async function syncIcoWallets(env: Env, budget: Budget, p: Project) {
 
 /* ---------- Wallet lookup for the "follow what I hold" flow ---------- */
 
+/** Below this value a balance is dust and the coin is not counted as held */
+export const MIN_HOLDING_USD = 1
+
+/**
+ * Ownership coins a wallet holds now. The endpoint also lists coins held in the past
+ * with a zero balance, and can repeat a coin: keep positive balances worth at least
+ * MIN_HOLDING_USD, one row per coin.
+ */
 export async function walletHoldings(env: Env, wallet: string) {
   const budget = new Budget(3)
   const r = await tryGet<any[]>(env, budget, `/v1/trading-activity/special-wallet/holdings?walletPublicKey=${encodeURIComponent(wallet)}&limit=100`)
-  return (r?.data ?? []).map((h: any) => ({ slug: h.projectSlug, balance: num(h.balance), value: num(h.value), symbol: h.tokenSymbol ?? h.symbol ?? null }))
+  if (!r) return []
+  const bySlug = new Map<string, { slug: string; balance: number; value: number | null; symbol: string | null }>()
+  for (const h of r.data ?? []) {
+    const balance = num(h.balance) ?? 0
+    const value = num(h.value)
+    if (!h.projectSlug || balance <= 0) continue
+    const cur = bySlug.get(h.projectSlug)
+    if (cur) {
+      cur.balance += balance
+      cur.value = cur.value != null || value != null ? (cur.value ?? 0) + (value ?? 0) : null
+    } else bySlug.set(h.projectSlug, { slug: h.projectSlug, balance, value, symbol: h.tokenSymbol ?? h.symbol ?? null })
+  }
+  return [...bySlug.values()].filter((h) => h.value == null || h.value >= MIN_HOLDING_USD).sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
 }

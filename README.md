@@ -2,7 +2,7 @@
 
 Site of [justspark.fun](https://justspark.fun)'s investor tracker, live at **[app.justspark.fun](https://app.justspark.fun)**.
 
-Track the MetaDAO ownership coins you hold: paste a wallet (or open `app.justspark.fun/<wallet>`) to detect them, then follow each coin's figures (price, NAV, treasury, runway, holders, conviction), governance votes and the week's news, summarised in bullet points with a link to every original source.
+Track the MetaDAO ownership coins you hold: add one or more wallets (or open `app.justspark.fun/<wallet>`) to detect them, with balances resynced on the server each time the app opens (coins below $1 are ignored), then follow each coin's figures (price, NAV, treasury, runway, holders, conviction), governance votes and the week's news, summarised in bullet points with a link to every original source.
 
 ## Stack
 

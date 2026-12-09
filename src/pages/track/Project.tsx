@@ -3,8 +3,8 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { ErrorNote } from '../../components/track/bits'
 import { CoinIcon, NewsCard, SourceSheet } from '../../components/track/news'
-import { NA, fmtDate, fmtNum, fmtPct, fmtPrice, fmtUsd, sinceEntry, useApi, useUser, utcStamp, type News } from '../../lib/track'
-import { LevelDetail, LevelSources, type Detail } from './ProjectDetail'
+import { NA, fmtDate, fmtNum, fmtPct, fmtPrice, fmtUsd, useApi, useUser, utcStamp, type News } from '../../lib/track'
+import { LevelDetail, LevelSources, PriceChart, ProposalList, type Detail } from './ProjectDetail'
 
 const LINK_NAMES: Record<string, string> = { dune: 'Dune dashboard', defillama: 'DefiLlama', website: 'Website', docs: 'Docs', github: 'GitHub', discord: 'Discord' }
 const linkName = (k: string) => LINK_NAMES[k.toLowerCase()] ?? k.charAt(0).toUpperCase() + k.slice(1)
@@ -28,11 +28,10 @@ export default function Project() {
 
   const { project: p, metrics: m } = data
   const following = user.follows.includes(p.slug)
-  const entry = user.positions?.[p.slug]?.entry ?? null
-  const since = sinceEntry(m?.price, entry)
   const conv = data.conviction[0]
   const convReady = conv?.method === 'snapshots' && conv.lt_supply_pct != null
-  const runway = m?.runway_min != null ? (m.runway_max != null && m.runway_max.toFixed(1) !== m.runway_min.toFixed(1) ? `${m.runway_min.toFixed(1)}–${m.runway_max.toFixed(1)} months` : `${m.runway_min.toFixed(1)} months`) : null
+  // One figure: the low end of the range, rounded down ("+36 months")
+  const runway = m?.runway_min != null ? `+${Math.floor(m.runway_min)} month${Math.floor(m.runway_min) === 1 ? '' : 's'}` : null
   const pills: [string, string][] = [
     ...(p.x ? [['X account', `https://x.com/${p.x}`] as [string, string]] : []),
     ...(p.telegram ? [['Telegram', p.telegram] as [string, string]] : []),
@@ -80,36 +79,34 @@ export default function Project() {
       </header>
       {p.tagline && <p className="mt-4 max-w-[680px] text-[15px] leading-relaxed text-muted">{p.tagline}</p>}
 
-      {/* Figures */}
+      {/* Figures, in three groups */}
       <section className="mt-12 md:mt-16">
-        <h2 className="text-2xl leading-tight font-bold md:text-[32px]">Figures, themes and votes</h2>
-        <p className="mt-1.5 text-[15px] text-muted">{m ? `01Resolved figures as of ${utcStamp(m.ts)}.` : 'No 01Resolved figures for this coin yet.'}</p>
+        <Group title="Prices" note={m ? `01Resolved figures as of ${utcStamp(m.ts)}.` : 'No 01Resolved figures for this coin yet.'}>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Tile label="Price" v={fmtPrice(m?.price)} />
+            <Tile label="Price 7D" v={fmtPct(m?.change7d)} className={tone(m?.change7d)} />
+            <Tile label="NAV per token" v={fmtPrice(m?.nav_as)} />
+            <Tile label="Price vs NAV" v={fmtPct(m?.premium_pct)} />
+          </div>
+          <div className="mt-3">
+            <PriceChart data={data} />
+          </div>
+        </Group>
 
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          <Tile label="Price" v={fmtPrice(m?.price)} />
-          <Tile label="Price 7D" v={fmtPct(m?.change7d)} className={tone(m?.change7d)} />
-          <Tile label="Since your entry" v={fmtPct(since)} className={tone(since)} empty={entry == null ? 'no entry price' : undefined} />
-          <Tile label="NAV per share" v={fmtPrice(m?.nav_as)} />
-          <Tile label="Price vs NAV" v={fmtPct(m?.premium_pct)} />
-          <Tile label="Treasury" v={fmtUsd(m?.nav)} />
-          <Tile label="Runway" v={runway} />
-          <Tile label="Holders" v={fmtNum(m?.holders)} />
-          <Tile label="Holders 7D" v={data.holders7d == null ? null : `${data.holders7d > 0 ? '+' : ''}${fmtNum(data.holders7d)}`} className={tone(data.holders7d)} />
-          <Tile label="Conviction" v={convReady ? `${conv.lt_supply_pct!.toFixed(0)}%` : null} />
-        </div>
-        <div className="mt-4 space-y-1 text-[14px] text-muted">
-          {!convReady && (
-            <p>
-              Conviction needs a few weeks of holder history.
-              {data.firstSnapshot && ` Collection started on ${fmtDate(data.firstSnapshot)}.`}
-            </p>
-          )}
-          {data.liveVotes > 0 && (
-            <p className="text-brand">
-              {data.liveVotes} vote{data.liveVotes > 1 ? 's' : ''} open on this coin right now.
-            </p>
-          )}
-        </div>
+        <Group title="Treasury">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Tile label="Treasury" v={fmtUsd(m?.nav)} />
+            <Tile label="Runway" v={runway} />
+          </div>
+        </Group>
+
+        <Group title="Holders" note={!convReady ? `Conviction needs a few weeks of holder history.${data.firstSnapshot ? ` Collection started on ${fmtDate(data.firstSnapshot)}.` : ''}` : undefined}>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Tile label="Holders" v={fmtNum(m?.holders)} />
+            <Tile label="Holders 7D" v={data.holders7d == null ? null : `${data.holders7d > 0 ? '+' : ''}${fmtNum(data.holders7d)}`} className={tone(data.holders7d)} />
+            <Tile label="Conviction" v={convReady ? `${conv.lt_supply_pct!.toFixed(0)}%` : null} />
+          </div>
+        </Group>
       </section>
 
       {/* News */}
@@ -131,12 +128,25 @@ export default function Project() {
         )}
       </section>
 
+      {/* Governance */}
+      <section className="mt-14 md:mt-20">
+        <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:gap-4">
+          <h2 className="text-2xl leading-tight font-bold md:text-[32px]">Latest proposals</h2>
+          <p className={cx('text-[15px]', data.liveVotes ? 'text-brand' : 'text-muted')}>
+            {data.liveVotes > 0 ? `${data.liveVotes} vote${data.liveVotes > 1 ? 's' : ''} open right now.` : 'Decision markets, newest first.'}
+          </p>
+        </div>
+        <div className="mt-6 rounded-2xl border border-line bg-card p-5 shadow-card md:p-6">
+          <ProposalList proposals={data.proposals.slice(0, 6)} />
+        </div>
+      </section>
+
       {/* Everything else, folded */}
       <details className="group mt-14 rounded-2xl border border-line bg-card shadow-card md:mt-20">
         <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 md:px-6 [&::-webkit-details-marker]:hidden">
           <span>
             <span className="text-lg font-bold">More data</span>
-            <span className="ml-3 text-[14px] text-muted">Chart, treasury, governance history, team, sources</span>
+            <span className="ml-3 text-[14px] text-muted">Themes, treasury, conviction, team, revenue, sources</span>
           </span>
           <span className="text-muted transition group-open:rotate-90" aria-hidden>
             ›
@@ -149,6 +159,18 @@ export default function Project() {
       </details>
 
       {open && <SourceSheet slug={p.slug} news={open} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="mt-10 first:mt-0">
+      <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:gap-4">
+        <h2 className="text-xl leading-tight font-bold md:text-2xl">{title}</h2>
+        {note && <p className="text-[14px] text-muted">{note}</p>}
+      </div>
+      <div className="mt-4">{children}</div>
     </div>
   )
 }

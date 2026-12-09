@@ -203,12 +203,14 @@ export function useApi<T>(path: string | null, opts: { admin?: boolean; ttl?: nu
 
 /* ---------- The investor (anonymous id kept in this browser) ---------- */
 
-/** What the investor holds: kept in this browser only, never sent to the server */
-export type Position = { amount: number | null; entry: number | null; addedAt: string }
+/** An amount typed by hand for a coin picked from the list (coins found in a wallet use the wallet balance) */
+export type Position = { amount: number | null; addedAt: string }
 export type UserPrefs = {
   id: string
   follows: string[]
+  /** first wallet, kept for older code paths */
   wallet: string | null
+  wallets?: string[]
   email: string | null
   notifyWeekly: boolean
   notifyAlerts: boolean
@@ -222,11 +224,16 @@ const listeners = new Set<() => void>()
 let user: UserPrefs = (() => {
   try {
     const raw = localStorage.getItem(USER_KEY)
-    if (raw) return JSON.parse(raw) as UserPrefs
+    if (raw) {
+      const u = JSON.parse(raw) as UserPrefs
+      // Before several wallets: a single address
+      if (!u.wallets) u.wallets = u.wallet && !u.demo ? [u.wallet] : []
+      return u
+    }
   } catch {
     /* private mode */
   }
-  return { id: crypto.randomUUID(), follows: [], wallet: null, email: null, notifyWeekly: true, notifyAlerts: true }
+  return { id: crypto.randomUUID(), follows: [], wallet: null, wallets: [], email: null, notifyWeekly: true, notifyAlerts: true }
 })()
 
 let syncTimer: ReturnType<typeof setTimeout> | undefined
@@ -240,7 +247,7 @@ function persist(next: UserPrefs) {
   listeners.forEach((l) => l())
   clearTimeout(syncTimer)
   syncTimer = setTimeout(() => {
-    api<UserPrefs>('/api/users', { method: 'POST', body: JSON.stringify({ ...user, positions: undefined, demo: undefined, wallet: user.demo ? null : user.wallet }) })
+    api<UserPrefs>('/api/users', { method: 'POST', body: JSON.stringify({ ...user, positions: undefined, demo: undefined, wallet: null, wallets: user.demo ? [] : (user.wallets ?? []) }) })
       .then((u) => {
         if (u.telegramLinked !== user.telegramLinked) persist({ ...user, telegramLinked: u.telegramLinked })
       })
@@ -291,5 +298,20 @@ export const setAdminToken = (t: string | null) => {
 export const shortDate = (s: string | null | undefined) => (s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null)
 export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
 export const utcStamp = (s: string | null | undefined) => (s ? `${new Date(s).toISOString().slice(0, 16).replace('T', ' ')} UTC` : null)
-/** % change from the entry price, or null when either side is missing */
-export const sinceEntry = (price: number | null | undefined, entry: number | null | undefined) => (price != null && entry ? ((price - entry) / entry) * 100 : null)
+
+/* ---------- Wallet balances (read-only, resynced by the server) ---------- */
+
+export type WalletSync = { wallet: string; syncedAt: string | null; coins: { slug: string; balance: number; value: number | null }[]; error?: string }
+
+/** Balances of the investor's wallets: fetched on every visit, the server rereads a wallet when its copy is over an hour old */
+export function useHoldings(wallets: string[]) {
+  const key = wallets.length ? `/api/holdings?wallets=${wallets.join(',')}` : null
+  const res = useApi<WalletSync[]>(key, { ttl: 0 })
+  const bySlug: Record<string, { balance: number; value: number | null }> = {}
+  for (const w of res.data ?? [])
+    for (const c of w.coins) {
+      const cur = bySlug[c.slug]
+      bySlug[c.slug] = cur ? { balance: cur.balance + c.balance, value: cur.value != null || c.value != null ? (cur.value ?? 0) + (c.value ?? 0) : null } : { ...c }
+    }
+  return { ...res, bySlug }
+}

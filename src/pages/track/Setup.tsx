@@ -4,22 +4,33 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { ErrorNote } from '../../components/track/bits'
 import { CoinIcon } from '../../components/track/news'
-import { api, fmtPct, fmtPrice, shortAddr, useApi, useUser, type Position, type ProjectRow } from '../../lib/track'
+import {
+  ago,
+  api,
+  fmtNum,
+  fmtPct,
+  fmtPrice,
+  fmtUsd,
+  shortAddr,
+  useApi,
+  useHoldings,
+  useUser,
+  type Position,
+  type ProjectRow,
+  type WalletSync,
+} from '../../lib/track'
 
-type Draft = { amount: string; entry: string }
+type Draft = { amount: string }
+type Row = WalletSync & { busy?: boolean }
 const num = (s: string) => {
   const v = Number(s.replace(/[\s,]/g, ''))
   return s.trim() && Number.isFinite(v) && v >= 0 ? v : null
 }
 const isAddr = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim())
+const MAX_WALLETS = 10
 
-/** Fake holdings for the demo: no real holder's wallet is ever shown */
-const DEMO = [
-  { amount: 12400, entryVs: 0.72 },
-  { amount: 1850, entryVs: 1.27 },
-  { amount: 52000, entryVs: 0.88 },
-  { amount: 21000, entryVs: 1.08 },
-]
+/** Fake amounts for the demo: no real holder's wallet is ever shown */
+const DEMO = [12400, 1850, 52000, 21000]
 
 export default function Setup() {
   const nav = useNavigate()
@@ -30,130 +41,133 @@ export default function Setup() {
   const coins = useMemo(() => (data ?? []).filter((p) => p.kind === 'ownership' && p.status === 'active'), [data])
 
   const [picked, setPicked] = useState<Record<string, Draft>>(() =>
-    Object.fromEntries(
-      user.follows.map((s) => {
-        const p = user.positions?.[s]
-        return [
-          s,
-          {
-            amount: p?.amount != null ? String(p.amount) : '',
-            entry: p?.entry != null ? String(p.entry) : '',
-          },
-        ]
-      }),
-    ),
+    Object.fromEntries(user.follows.map((s) => [s, { amount: user.positions?.[s]?.amount != null ? String(user.positions[s].amount) : '' }])),
   )
-  const [wallet, setWallet] = useState(linked ?? (user.demo ? '' : (user.wallet ?? '')))
-  const [source, setSource] = useState<{
-    wallet: string | null
-    demo: boolean
-  }>({ wallet: user.demo ? null : user.wallet, demo: !!user.demo })
-  const [detect, setDetect] = useState<{
-    busy?: boolean
-    error?: string
-    found?: number
-  }>({})
+  const saved = useHoldings(linked ? [] : (user.wallets ?? []))
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [demo, setDemo] = useState(!!user.demo)
+  const [input, setInput] = useState(linked ?? '')
+  const [note, setNote] = useState<{ error?: boolean; text: string } | null>(null)
   const [q, setQ] = useState('')
 
-  // Entry defaults to today's price once prices are known
+  // The saved wallets, with their balances, once the server has answered
   useEffect(() => {
-    if (!coins.length) return
-    setPicked((cur) => {
-      let changed = false
-      const next = { ...cur }
-      for (const [s, d] of Object.entries(cur)) {
-        const price = coins.find((c) => c.slug === s)?.metrics?.price
-        if (!d.entry && price != null && !user.positions?.[s]) {
-          next[s] = { ...d, entry: String(+price.toPrecision(4)) }
-          changed = true
-        }
-      }
-      return changed ? next : cur
-    })
-  }, [coins, user.positions])
+    if (rows == null && saved.data) setRows(saved.data)
+  }, [rows, saved.data])
+  const list = rows ?? []
 
-  const priceOf = (s: string) => coins.find((c) => c.slug === s)?.metrics?.price ?? null
-  const draftFor = (s: string, amount = ''): Draft => {
-    const pr = priceOf(s)
-    return { amount, entry: pr != null ? String(+pr.toPrecision(4)) : '' }
-  }
+  // What each coin weighs across the wallets in the list
+  const held = useMemo(() => {
+    const out: Record<string, { balance: number; value: number | null; wallets: number }> = {}
+    for (const w of list)
+      for (const c of w.coins) {
+        if (!coins.some((x) => x.slug === c.slug)) continue
+        const cur = out[c.slug]
+        out[c.slug] = cur
+          ? {
+              balance: cur.balance + c.balance,
+              value: cur.value != null || c.value != null ? (cur.value ?? 0) + (c.value ?? 0) : null,
+              wallets: cur.wallets + 1,
+            }
+          : { balance: c.balance, value: c.value, wallets: 1 }
+      }
+    return out
+  }, [list, coins])
 
   const toggle = (s: string) =>
     setPicked((cur) => {
       const next = { ...cur }
       if (next[s]) delete next[s]
-      else next[s] = draftFor(s)
+      else next[s] = { amount: '' }
       return next
     })
 
-  /** fresh: the selection becomes exactly this wallet's coins (used by wallet links) */
-  const runDetect = async (addr = wallet.trim(), fresh = false) => {
-    if (!isAddr(addr)) return setDetect({ error: 'This does not look like a Solana address.' })
-    setDetect({ busy: true })
+  const known = (w: WalletSync) => w.coins.filter((c) => coins.some((x) => x.slug === c.slug))
+  const pick = (w: WalletSync, fresh = false) =>
+    setPicked((cur) => {
+      const next = fresh ? {} : { ...cur }
+      for (const c of known(w)) next[c.slug] ??= { amount: '' }
+      return next
+    })
+
+  /** Reads one wallet fresh from the server; fresh replaces the list and the selection (wallet links) */
+  const addWallet = async (raw = input, fresh = false) => {
+    const addr = raw.trim()
+    if (!isAddr(addr)) return setNote({ error: true, text: 'This does not look like a Solana address.' })
+    if (!fresh && list.some((w) => w.wallet === addr)) return setNote({ error: true, text: 'This wallet is already in the list.' })
+    if (!fresh && list.length >= MAX_WALLETS) return setNote({ error: true, text: `Up to ${MAX_WALLETS} wallets.` })
+    setRows((cur) => [...(fresh ? [] : (cur ?? [])), { wallet: addr, syncedAt: null, coins: [], busy: true }])
+    setNote(null)
     try {
-      const h = await api<{ slug: string; balance: number | null }[]>(`/api/wallet/${addr}`)
-      const known = h.filter((x) => coins.some((c) => c.slug === x.slug))
-      setPicked((cur) => {
-        const next = fresh ? {} : { ...cur }
-        for (const x of known)
-          next[x.slug] = {
-            ...(next[x.slug] ?? draftFor(x.slug)),
-            amount: x.balance != null ? String(+x.balance.toFixed(2)) : '',
-          }
-        return next
+      const w = await api<WalletSync>(`/api/wallet/${addr}`)
+      setRows((cur) => (cur ?? []).map((r) => (r.wallet === addr ? w : r)))
+      pick(w, fresh || demo)
+      setDemo(false)
+      setInput('')
+      const n = known(w).length
+      setNote({
+        text: n
+          ? `Found ${n} ownership coin${n > 1 ? 's' : ''} in ${shortAddr(addr)}.`
+          : `No ownership coins in ${shortAddr(addr)}. Pick them from the list below.`,
       })
-      setSource({ wallet: addr, demo: false })
-      setDetect({ found: known.length })
     } catch (e) {
-      setDetect({ error: (e as Error).message })
+      setRows((cur) => (cur ?? []).filter((r) => r.wallet !== addr))
+      setNote({ error: true, text: (e as Error).message })
     }
   }
 
-  // Wallet link: detect once the coin list is loaded, then drop the address from the URL
+  const refresh = async (addr: string) => {
+    setRows((cur) => (cur ?? []).map((r) => (r.wallet === addr ? { ...r, busy: true } : r)))
+    try {
+      const w = await api<WalletSync>(`/api/wallet/${addr}`)
+      setRows((cur) => (cur ?? []).map((r) => (r.wallet === addr ? w : r)))
+      pick(w)
+    } catch (e) {
+      setRows((cur) => (cur ?? []).map((r) => (r.wallet === addr ? { ...r, busy: false } : r)))
+      setNote({ error: true, text: (e as Error).message })
+    }
+  }
+
+  // Removing a wallet unticks the coins only it held, unless an amount was typed for them
+  const remove = (addr: string) => {
+    const rest = list.filter((r) => r.wallet !== addr)
+    const gone = list.find((r) => r.wallet === addr)
+    setRows(rest)
+    setPicked((cur) => {
+      const next = { ...cur }
+      for (const c of gone?.coins ?? []) if (!rest.some((r) => r.coins.some((x) => x.slug === c.slug)) && !next[c.slug]?.amount) delete next[c.slug]
+      return next
+    })
+    setNote(null)
+  }
+
+  // Wallet link: read that wallet once the coin list is loaded, then drop the address from the URL
   useEffect(() => {
     if (!linked || !coins.length) return
     setParams({}, { replace: true })
-    if (isAddr(linked)) void runDetect(linked, true)
+    if (isAddr(linked)) void addWallet(linked, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linked, coins.length])
 
   const useDemo = () => {
     const sample = coins.filter((c) => c.tier === 'v1' && c.metrics?.price != null).slice(0, DEMO.length)
-    setPicked(
-      Object.fromEntries(
-        sample.map((c, i) => [
-          c.slug,
-          {
-            amount: String(DEMO[i].amount),
-            entry: String(+((c.metrics!.price as number) * DEMO[i].entryVs).toPrecision(4)),
-          },
-        ]),
-      ),
-    )
-    setWallet('')
-    setSource({ wallet: null, demo: true })
-    setDetect({ found: sample.length })
+    setPicked(Object.fromEntries(sample.map((c, i) => [c.slug, { amount: String(DEMO[i]) }])))
+    setRows([])
+    setDemo(true)
+    setInput('')
+    setNote({ text: `Demo wallet: ${sample.length} coins with sample amounts.` })
   }
 
   const save = () => {
     const now = new Date().toISOString()
     const positions: Record<string, Position> = {}
-    for (const [s, d] of Object.entries(picked))
-      positions[s] = {
-        amount: num(d.amount),
-        entry: num(d.entry),
-        addedAt: user.positions?.[s]?.addedAt ?? now,
-      }
-    update({
-      follows: Object.keys(picked),
-      positions,
-      wallet: source.wallet,
-      demo: source.demo,
-    })
+    for (const [s, d] of Object.entries(picked)) positions[s] = { amount: held[s] ? null : num(d.amount), addedAt: user.positions?.[s]?.addedAt ?? now }
+    const wallets = demo ? [] : list.map((r) => r.wallet)
+    update({ follows: Object.keys(picked), positions, wallets, wallet: wallets[0] ?? null, demo })
     nav('/app')
   }
 
-  const list = coins.filter((c) => {
+  const shown = coins.filter((c) => {
     const t = q.trim().toLowerCase()
     return !t || c.name.toLowerCase().includes(t) || (c.ticker ?? '').toLowerCase().includes(t)
   })
@@ -165,43 +179,75 @@ export default function Setup() {
       <p className="text-xs font-medium tracking-wide text-brand uppercase">{editing ? 'Edit coins' : 'Step 1 · Set up'}</p>
       <h1 className="mt-2 text-[clamp(2.5rem,6vw,4rem)] leading-none font-bold">Track your coins</h1>
       <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-muted md:text-[17px]">
-        Paste your wallet to detect the ownership coins you hold, or pick them from the list. Read-only: Spark never asks you to sign anything.
+        Add your wallets to find the ownership coins you hold, or pick them from the list. Read-only: Spark never asks you to sign anything.
       </p>
 
-      {/* Wallet */}
-      <section className="mt-8 rounded-2xl border border-line bg-card shadow-card p-5 md:p-6">
+      {/* Wallets */}
+      <section className="mt-8 rounded-2xl border border-line bg-card p-5 shadow-card md:p-6">
         <label htmlFor="wallet" className="text-[15px] font-bold">
-          Your Solana wallet
+          Your Solana wallets
         </label>
         <div className="mt-3 flex flex-col gap-2.5 md:flex-row">
           <input
             id="wallet"
-            value={wallet}
-            onChange={(e) => setWallet(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && runDetect()}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && addWallet()}
             placeholder="Paste a wallet address"
             spellCheck={false}
             autoComplete="off"
-            className="h-12 w-full min-w-0 shrink-0 rounded-xl border border-line bg-surface md:flex-1 px-4 font-mono text-[14px] text-ink outline-none placeholder:font-sans placeholder:text-muted focus:border-brand"
+            className="h-12 w-full min-w-0 shrink-0 rounded-xl border border-line bg-surface px-4 font-mono text-[14px] text-ink outline-none placeholder:font-sans placeholder:text-muted focus:border-brand md:flex-1"
           />
           <button
-            onClick={() => runDetect()}
-            disabled={detect.busy || !wallet.trim() || !coins.length}
+            onClick={() => addWallet()}
+            disabled={!input.trim() || !coins.length || list.some((r) => r.busy)}
             className="h-12 shrink-0 rounded-xl bg-ink px-5 text-[15px] font-bold text-bg transition hover:bg-ink/85 disabled:opacity-40"
           >
-            {detect.busy ? 'Detecting…' : 'Detect coins'}
+            Add wallet
           </button>
         </div>
+
+        {list.length > 0 && (
+          <ul className="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-line">
+            {list.map((r) => {
+              const n = known(r).length
+              return (
+                <li key={r.wallet} className="flex items-center gap-3 bg-surface px-3.5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono text-[14px]">{shortAddr(r.wallet)}</p>
+                    <p className="text-[12.5px] text-muted">
+                      {r.busy ? 'Reading balances…' : r.error ? r.error : `${n} coin${n === 1 ? '' : 's'}${r.syncedAt ? ` · synced ${ago(r.syncedAt)}` : ''}`}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => refresh(r.wallet)}
+                    disabled={r.busy}
+                    className="inline-flex h-8 shrink-0 items-center rounded-lg bg-surface-hover px-3 text-[13px] font-bold text-ink transition hover:bg-ink/10 disabled:opacity-40"
+                  >
+                    {r.busy ? '…' : 'Refresh'}
+                  </button>
+                  <button
+                    onClick={() => remove(r.wallet)}
+                    disabled={r.busy}
+                    aria-label={`Remove ${shortAddr(r.wallet)}`}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+                      <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[13.5px]">
-          <span className={cx(detect.error ? 'text-error' : 'text-muted')}>
-            {detect.error ??
-              (detect.found != null
-                ? source.demo
-                  ? `Demo wallet: ${detect.found} coins with sample amounts.`
-                  : detect.found
-                    ? `Found ${detect.found} ownership coin${detect.found > 1 ? 's' : ''} in ${shortAddr(source.wallet ?? '')}.`
-                    : 'No ownership coins found in this wallet. Pick them from the list below.'
-                : 'Balances are read once to fill the list. Nobody else sees your wallet.')}
+          <span className={cx(note?.error ? 'text-error' : 'text-muted')}>
+            {note?.text ??
+              (rows == null && (user.wallets ?? []).length
+                ? 'Loading your wallets…'
+                : 'Add one or more wallets. Balances are resynced each time you open Spark. Nobody else sees your wallets.')}
           </span>
           <button onClick={useDemo} disabled={!coins.length} className="font-bold text-brand hover:underline disabled:opacity-40">
             Use a demo wallet
@@ -246,7 +292,7 @@ export default function Setup() {
                 <div className="h-4 w-40 animate-pulse rounded bg-surface" />
               </li>
             ))}
-          {list.map((c) => {
+          {shown.map((c) => {
             const d = picked[c.slug]
             const ch = c.metrics?.change7d ?? null
             return (
@@ -294,39 +340,31 @@ export default function Setup() {
                     </span>
                   </span>
                 </label>
-                {d && (
-                  <div className="grid grid-cols-2 gap-2.5 px-4 pb-4 md:pl-[100px]">
-                    <Field
-                      label={`Amount${c.ticker ? ` (${c.ticker})` : ''}`}
-                      value={d.amount}
-                      placeholder="Optional"
-                      onChange={(v) =>
-                        setPicked((cur) => ({
-                          ...cur,
-                          [c.slug]: { ...cur[c.slug], amount: v },
-                        }))
-                      }
-                    />
-                    <Field
-                      label="Entry price ($)"
-                      value={d.entry}
-                      placeholder={fmtPrice(c.metrics?.price) ?? 'Optional'}
-                      onChange={(v) =>
-                        setPicked((cur) => ({
-                          ...cur,
-                          [c.slug]: { ...cur[c.slug], entry: v },
-                        }))
-                      }
-                    />
-                  </div>
-                )}
+                {d &&
+                  (held[c.slug] ? (
+                    <p className="px-4 pb-4 text-[13.5px] text-muted md:pl-[100px]">
+                      In your wallets: <span className="font-mono text-ink tabular-nums">{fmtNum(+held[c.slug].balance.toFixed(2))}</span>
+                      {c.ticker ? ` ${c.ticker}` : ''}
+                      {held[c.slug].value != null && ` · ${fmtUsd(held[c.slug].value)}`}
+                      {held[c.slug].wallets > 1 && ` · ${held[c.slug].wallets} wallets`}
+                    </p>
+                  ) : (
+                    <div className="px-4 pb-4 md:max-w-[340px] md:pl-[100px]">
+                      <Field
+                        label={`Amount${c.ticker ? ` (${c.ticker})` : ''}`}
+                        value={d.amount}
+                        placeholder="Optional"
+                        onChange={(v) => setPicked((cur) => ({ ...cur, [c.slug]: { amount: v } }))}
+                      />
+                    </div>
+                  ))}
               </li>
             )
           })}
-          {data && !list.length && <li className="px-5 py-8 text-center text-sm text-muted">No coin matches “{q}”.</li>}
+          {data && !shown.length && <li className="px-5 py-8 text-center text-sm text-muted">No coin matches “{q}”.</li>}
         </ul>
         <p className="mt-3 text-[13px] leading-relaxed text-muted">
-          Amounts and entry prices stay in this browser. The entry price starts at today's price: change it to what you paid.
+          Coins found in your wallets use their live balance. For a coin picked by hand, you can type the amount you hold: it stays in this browser.
         </p>
       </section>
 

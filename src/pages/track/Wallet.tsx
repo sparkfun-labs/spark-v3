@@ -1,70 +1,98 @@
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, Navigate } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { ErrorNote } from '../../components/track/bits'
 import { CoinIcon, ThemeTag } from '../../components/track/news'
-import { fmtNum, fmtPct, fmtPrice, fmtUsd, shortAddr, shortDate, sinceEntry, useApi, useUser, type ProjectRow } from '../../lib/track'
+import { ago, fmtNum, fmtPct, fmtPrice, fmtUsd, shortAddr, shortDate, useApi, useHoldings, useUser, type ProjectRow } from '../../lib/track'
 
 const tone = (v: number | null) => (v == null ? 'text-muted' : v >= 0 ? 'text-success' : 'text-error')
 
+type Slice = { p: ProjectRow; value: number }
+
 export default function Wallet() {
-  const { user } = useUser()
+  const { user, toggle } = useUser()
   const { data, error, reload } = useApi<ProjectRow[]>('/api/projects')
+  const wallets = user.demo ? [] : (user.wallets ?? [])
+  const holdings = useHoldings(wallets)
+  const [open, setOpen] = useState(false)
   if (!user.follows.length) return <Navigate to="/app/track" replace />
 
   const coins = (data ?? []).filter((p) => user.follows.includes(p.slug))
-  const pos = (s: string) => user.positions?.[s]
-
-  // Totals only count coins where both the amount and the price are known
-  let value = 0
-  let cost = 0
-  let valued = 0
-  for (const c of coins) {
-    const p = pos(c.slug)
-    const price = c.metrics?.price
-    if (p?.amount != null && price != null) {
-      value += p.amount * price
-      valued++
-      if (p.entry) cost += p.amount * p.entry
-    }
+  // Coins found in a wallet use the live balance; coins picked by hand use the typed amount
+  const amountOf = (s: string) => holdings.bySlug[s]?.balance ?? user.positions?.[s]?.amount ?? null
+  // Today's price when Spark has it, otherwise the dollar value 01Resolved gives for the wallet balance
+  const valueOf = (p: ProjectRow) => {
+    const a = amountOf(p.slug)
+    const price = p.metrics?.price
+    return a != null && price != null ? a * price : (holdings.bySlug[p.slug]?.value ?? null)
   }
-  const entries = coins.map((c) => sinceEntry(c.metrics?.price, pos(c.slug)?.entry)).filter((v): v is number => v != null)
-  const since = cost > 0 ? ((value - cost) / cost) * 100 : entries.length ? entries.reduce((a, b) => a + b, 0) / entries.length : null
-  const votes = coins.reduce((n, c) => n + (c.liveVotes ?? 0), 0)
+
+  const slices: Slice[] = coins
+    .map((p) => ({ p, value: valueOf(p) ?? 0 }))
+    .filter((s) => s.value > 0)
+    .sort((a, b) => b.value - a.value)
+  const total = slices.reduce((n, s) => n + s.value, 0)
+
+  // Coins bought since the coins were picked: offered, never added silently
+  const newcomers = (data ?? []).filter((p) => holdings.bySlug[p.slug] && !user.follows.includes(p.slug))
+  const synced = holdings.data
+    ?.map((w) => w.syncedAt)
+    .filter(Boolean)
+    .sort()[0]
 
   return (
     <div className="mx-auto max-w-[860px]">
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-xs font-medium tracking-wide text-brand uppercase">
-            {user.demo ? 'Demo wallet' : user.wallet ? `Wallet ${shortAddr(user.wallet)}` : 'Watchlist'}
+            {user.demo ? 'Demo wallet' : wallets.length > 1 ? `${wallets.length} wallets` : wallets[0] ? `Wallet ${shortAddr(wallets[0])}` : 'Watchlist'}
           </p>
           <h1 className="mt-1.5 text-[clamp(2.5rem,6vw,4rem)] leading-none font-bold">My wallet</h1>
         </div>
-        <Link to="/app/track" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface-hover px-4 text-sm font-bold text-ink transition hover:bg-ink/10">
+        <Link
+          to="/app/track"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface-hover px-4 text-sm font-bold text-ink transition hover:bg-ink/10"
+        >
           Edit coins
         </Link>
       </div>
 
-      {/* Stats */}
-      <div className="mt-7 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <div className="col-span-2 rounded-2xl border border-line bg-card shadow-card p-5 md:col-span-1 md:p-6">
-          <p className="text-[clamp(1.75rem,3vw,2.25rem)] leading-none font-bold tabular-nums">{valued ? fmtUsd(value) : '—'}</p>
+      {/* Total value: opens the allocation */}
+      <button
+        onClick={() => total > 0 && setOpen(true)}
+        disabled={!total}
+        className="group mt-7 flex w-full items-end justify-between gap-4 rounded-2xl border border-line bg-card p-5 text-left shadow-card transition enabled:hover:border-ink/20 md:p-6"
+      >
+        <div>
+          <p className="text-[clamp(1.75rem,3vw,2.25rem)] leading-none font-bold tabular-nums">{total ? fmtUsd(total) : '—'}</p>
           <p className="mt-2 text-xs font-medium text-muted uppercase">Total value</p>
-          {!valued && data && <p className="mt-1 text-[12.5px] text-muted">Add amounts in Edit coins to see a total.</p>}
+          {!total && data && <p className="mt-1 text-[12.5px] text-muted">Add a wallet or type amounts in Edit coins to see a total.</p>}
         </div>
-        <div className="rounded-2xl border border-line bg-card shadow-card p-5 md:p-6">
-          <p className={cx('text-[clamp(1.5rem,3vw,2.25rem)] leading-none font-bold tabular-nums', tone(since))}>{fmtPct(since) ?? '—'}</p>
-          <p className="mt-2 text-xs font-medium text-muted uppercase">Since your entry</p>
+        <div className="text-right">
+          {total > 0 && <p className="text-[14px] font-bold text-brand group-hover:underline">See allocation →</p>}
+          {wallets.length > 0 && (
+            <p className="mt-1 text-[12.5px] text-muted">
+              {holdings.loading && !holdings.data ? 'Syncing balances…' : synced ? `Balances synced ${ago(synced)}` : ''}
+            </p>
+          )}
         </div>
-        <div className="rounded-2xl border border-line bg-card shadow-card p-5 md:p-6">
-          <p className={cx('text-[clamp(1.5rem,3vw,2.25rem)] leading-none font-bold tabular-nums', votes ? 'text-brand' : '')}>{data ? votes : '—'}</p>
-          <p className="mt-2 text-xs font-medium text-muted uppercase">Votes open on your coins</p>
-        </div>
-      </div>
+      </button>
 
-      {error && (
+      {(error || holdings.error) && (
         <div className="mt-5">
-          <ErrorNote error={error} retry={reload} />
+          <ErrorNote error={(error ?? holdings.error)!} retry={error ? reload : holdings.reload} />
+        </div>
+      )}
+
+      {newcomers.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-brand/30 bg-brand/5 px-4 py-3 text-[14px]">
+          <span className="text-ink/85">New in your wallets:</span>
+          {newcomers.map((p) => (
+            <button key={p.slug} onClick={() => toggle(p.slug)} className="inline-flex items-center gap-1.5 font-bold text-brand hover:underline">
+              + {p.name}
+            </button>
+          ))}
         </div>
       )}
 
@@ -82,9 +110,8 @@ export default function Wallet() {
             </li>
           ))}
         {coins.map((c) => {
-          const p = pos(c.slug)
+          const amount = amountOf(c.slug)
           const price = c.metrics?.price ?? null
-          const se = sinceEntry(price, p?.entry)
           const ch = c.metrics?.change7d ?? null
           const n = c.latestNews
           return (
@@ -94,19 +121,15 @@ export default function Wallet() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-bold md:text-[16px]">{c.name}</p>
                   <p className="truncate text-[12.5px] text-muted">
-                    {p?.amount != null
-                      ? `${fmtNum(+p.amount.toFixed(2))} ${c.ticker ?? ''}${price != null ? ` · ${fmtUsd(p.amount * price)}` : ''}`
+                    {amount != null
+                      ? `${fmtNum(+amount.toFixed(2))} ${c.ticker ?? ''}${valueOf(c) != null ? ` · ${fmtUsd(valueOf(c))}` : ''}`
                       : `Watching${c.ticker ? ` · $${c.ticker}` : ''}`}
                   </p>
                 </div>
-                <div className="hidden w-24 text-right md:block">
-                  <p className={cx('font-mono text-[14px] tabular-nums', tone(ch))}>{fmtPct(ch) ?? '—'}</p>
-                  <p className="text-xs font-medium text-muted uppercase">7D</p>
-                </div>
                 <div className="text-right md:min-w-[150px]">
                   <p className="text-[15px] font-bold tabular-nums md:font-mono md:font-medium">{fmtPrice(price) ?? '—'}</p>
-                  <p className={cx('text-[11.5px] whitespace-nowrap tabular-nums md:font-mono md:text-[12px]', tone(se ?? ch))}>
-                    {se != null ? `${fmtPct(se)} since entry` : ch != null ? <span className="md:hidden">{fmtPct(ch)} 7D</span> : '—'}
+                  <p className={cx('text-[11.5px] whitespace-nowrap tabular-nums md:font-mono md:text-[12px]', tone(ch))}>
+                    {ch != null ? `${fmtPct(ch)} 7D` : '—'}
                   </p>
                 </div>
               </Link>
@@ -130,12 +153,6 @@ export default function Wallet() {
                 ) : (
                   <p className="rounded-2xl border border-dashed border-line px-3.5 py-3 text-[13px] text-muted">No news in the last 30 days.</p>
                 )}
-                {p?.entry != null && se != null && (
-                  <p className="mt-2 text-[12px] text-muted">
-                    Entry {fmtPrice(p.entry)}
-                    {p.addedAt && ` · added ${shortDate(p.addedAt)}`}
-                  </p>
-                )}
               </div>
             </li>
           )
@@ -148,12 +165,91 @@ export default function Wallet() {
           ['/app/alerts', 'Alerts', 'Votes, treasury moves, critical posts'],
           ['/app/settings', 'Notifications', 'Email and Telegram, weekly or instant'],
         ].map(([to, t, d]) => (
-          <Link key={to} to={to} className="rounded-2xl border border-line bg-card shadow-card px-5 py-4 transition hover:border-ink/20">
+          <Link key={to} to={to} className="rounded-2xl border border-line bg-card px-5 py-4 shadow-card transition hover:border-ink/20">
             <p className="text-[15px] font-bold">{t} →</p>
             <p className="mt-0.5 text-[13px] text-muted">{d}</p>
           </Link>
         ))}
       </nav>
+
+      {open && <Allocation slices={slices} total={total} onClose={() => setOpen(false)} />}
     </div>
+  )
+}
+
+/** Share of each coin in the wallet's dollar value: one sorted bar per coin, one hue, names and values written out */
+function Allocation({ slices, total, onClose }: { slices: Slice[]; total: number; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [onClose])
+
+  const max = slices[0]?.value ?? 1
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center" role="dialog" aria-modal aria-label="Wallet allocation">
+      <div className="fade absolute inset-0 bg-black/50 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="sheet relative max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border border-line bg-card p-5 pb-8 shadow-card md:max-w-[560px] md:rounded-2xl md:p-7">
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-ink/15 md:hidden" />
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium tracking-wide text-muted uppercase">Allocation</p>
+            <p className="mt-1.5 text-[clamp(1.75rem,3vw,2.25rem)] leading-none font-bold tabular-nums">{fmtUsd(total)}</p>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-hover text-ink transition hover:bg-ink/10"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <table className="mt-6 w-full border-separate border-spacing-y-1 text-[14px]">
+          <caption className="sr-only">Share of each coin in the total value, in percent and dollars</caption>
+          <thead className="sr-only">
+            <tr>
+              <th>Coin</th>
+              <th>Share</th>
+              <th>Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {slices.map(({ p, value }) => {
+              const pct = (value / total) * 100
+              return (
+                <tr key={p.slug} className="group">
+                  <td className="rounded-l-xl py-2 pr-3 pl-2 align-top transition group-hover:bg-surface">
+                    <div className="flex items-center gap-2.5">
+                      <CoinIcon p={p} size={28} />
+                      <span className="truncate font-bold">{p.name}</span>
+                    </div>
+                    {/* Bar length is relative to the largest coin; the track is the full width */}
+                    <div className="mt-2 ml-[38px] h-2 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
+                      <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(2, (value / max) * 100)}%` }} />
+                    </div>
+                  </td>
+                  <td className="w-16 py-2 text-right align-top font-mono font-bold tabular-nums transition group-hover:bg-surface">
+                    {pct < 0.1 ? '<0.1' : pct.toFixed(1)}%
+                  </td>
+                  <td className="w-28 rounded-r-xl py-2 pr-2 text-right align-top font-mono text-muted tabular-nums transition group-hover:bg-surface">
+                    {fmtUsd(value)}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        <p className="mt-4 text-[12.5px] text-muted">Value at today's price. Coins without an amount are left out.</p>
+      </div>
+    </div>,
+    document.body,
   )
 }

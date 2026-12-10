@@ -29,14 +29,21 @@ const dayOf = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10)
 
 type Pool = { pool: string | null; name?: string; at: string }
 
-/** The coin's deepest pool on Solana, rechecked weekly (liquidity moves between pools) */
+/**
+ * The coin's most traded pool on Solana over the last 24 hours, rechecked weekly (liquidity moves between pools).
+ * Not the deepest: abandoned pools keep a large reserve on paper with no trade for months. No pool traded: none,
+ * and the coin follows its daily close across all markets.
+ */
 async function mainPool(env: Env, budget: Budget, p: Project): Promise<Pool> {
   const cached = (await getCache<Pool>(env, `cgpool:${p.slug}`))?.value
   if (cached && Date.now() - Date.parse(cached.at) < 7 * DAY * 1000) return cached
   let pool: Pool = { pool: null, at: new Date().toISOString() }
   try {
     const r = await cg<{ data: any[] }>(env, budget, `/onchain/networks/solana/tokens/${p.mint}/pools`)
-    const best = [...(r.data ?? [])].sort((a, b) => (num(b.attributes?.reserve_in_usd) ?? 0) - (num(a.attributes?.reserve_in_usd) ?? 0))[0]
+    const vol = (x: any) => num(x.attributes?.volume_usd?.h24) ?? 0
+    const best = (r.data ?? [])
+      .filter((x) => vol(x) > 0)
+      .sort((a, b) => vol(b) - vol(a) || (num(b.attributes?.reserve_in_usd) ?? 0) - (num(a.attributes?.reserve_in_usd) ?? 0))[0]
     if (best) pool = { pool: best.attributes.address, name: best.attributes.name, at: pool.at }
   } catch (e) {
     if (!(e instanceof HttpError && e.status === 404)) throw e
@@ -98,7 +105,10 @@ export async function collectPrices(env: Env, budget: Budget, p: Project) {
   if (pool.pool) {
     // The coin's own candles, whichever side of the pool it is on (token=base would give the other token's when the coin is quoted)
     const r = await cg<any>(env, budget, `/onchain/networks/solana/pools/${pool.pool}/ohlcv/day?limit=${backfill ? 1000 : 4}&currency=usd&token=${p.mint}`)
-    for (const [t, o, h, l, c, v] of (r?.data?.attributes?.ohlcv_list ?? []) as number[][])
+    const candles = (r?.data?.attributes?.ohlcv_list ?? []) as number[][]
+    // The pool stopped trading: pick another on the next run instead of waiting for the weekly check
+    if (!candles.some(([t]) => Date.now() / 1000 - t < 3 * DAY)) await putCache(env, `cgpool:${p.slug}`, { ...pool, at: new Date(0).toISOString() })
+    for (const [t, o, h, l, c, v] of candles)
       rows.push(
         env.DB.prepare(
           `INSERT INTO price_daily (slug, day, open, high, low, close, volume, src) VALUES (?, ?, ?, ?, ?, ?, ?, 'pool')

@@ -3,6 +3,7 @@ import { Budget, OutOfBudget, day, hour, isoWeek, now, projects } from './lib'
 import { collectDaily, collectMetrics, collectProposals, snapshotHolders, syncCatalog, syncIcoWallets } from './sources/resolved'
 import { collectAccounts, collectSearch } from './sources/x'
 import { collectPublicChannel } from './sources/telegram'
+import { collectPrices } from './sources/coingecko'
 import { fillQueue, workQueue } from './sources/helius'
 import { processItems } from './process/clean'
 import { computeConviction } from './process/conviction'
@@ -68,6 +69,8 @@ export const TASKS: Task[] = [
   { name: 'process_late', period: 'tick', run: (env) => processItems(env) },
   { name: 'alerts', period: 'tick', run: (env) => checkAlerts(env) },
   { name: 'notify', period: 'tick', run: (env, b) => notifyAlerts(env, b) },
+  // Last: a pause here (CoinGecko's 25 calls a minute, or the tick's budget) ends the tick, so it must not hold back the tasks above
+  { name: 'prices', period: '3h', scope: 'catalog', cost: 3, needs: (e) => !!e.COINGECKO_API_KEY, run: (env, b, p) => collectPrices(env, b, p!) },
 ]
 
 function periodKey(period: Period, d = new Date()) {

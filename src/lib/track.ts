@@ -204,7 +204,13 @@ export function useApi<T>(path: string | null, opts: { admin?: boolean; ttl?: nu
 /* ---------- The investor (anonymous id kept in this browser) ---------- */
 
 /** An amount typed by hand for a coin picked from the list (coins found in a wallet use the wallet balance) */
-export type Position = { amount: number | null; addedAt: string }
+export type Position = { amount: number | null; addedAt: string; /** found in a wallet when picked: gone from the wallets means sold */ fromWallet?: boolean }
+
+/**
+ * A followed coin the wallets no longer hold: it was found in a wallet when picked
+ * (or, before wallets were saved, detected with a zero balance) and the latest sync no longer lists it.
+ */
+export const isSold = (p: Position | undefined, inWallets: boolean) => !inWallets && !!p && (p.fromWallet === true || p.amount === 0)
 export type UserPrefs = {
   id: string
   follows: string[]

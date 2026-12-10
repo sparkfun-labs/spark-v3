@@ -6,6 +6,10 @@ export interface Env {
   RESOLVED_API_KEY: string
   TWITTERAPI_KEY?: string
   HELIUS_API_KEY?: string
+  /** Daily price history for the price/NAV chart (a demo key is enough) */
+  COINGECKO_API_KEY?: string
+  /** Set to 1 with a paid CoinGecko key (pro-api host) */
+  COINGECKO_PRO?: string
 
   // Summaries
   ANTHROPIC_API_KEY?: string

@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { Card, Delta, Empty, ErrorNote, LineChart, Loading, Sourced, V } from '../../components/track/bits'
+import type { PriceRow } from '../../components/track/PriceNavChart'
 import {
   NA,
   SOURCES,
@@ -19,6 +20,9 @@ import {
   type Summary,
   type Theme,
 } from '../../lib/track'
+
+// The chart library is only loaded on a project page
+const PriceNavChart = lazy(() => import('../../components/track/PriceNavChart').then((m) => ({ default: m.PriceNavChart })))
 
 export type Detail = {
   project: {
@@ -41,6 +45,10 @@ export type Detail = {
   }
   metrics: Record<string, any> | null
   chart: [string, number | null, number | null, number | null, number | null][] | null
+  /** Daily prices from CoinGecko, oldest first */
+  prices?: PriceRow[]
+  /** NAV per token from 01Resolved since the ICO, one value per day */
+  navHistory?: [string, number][]
   proposals: { pubkey: string; title: string; status: string; result: string | null; created_at: string; ends_at: string | null; volume: number | null; traders: number | null; spread: number | null; threshold: number | null }[]
   conviction: { day: string; lt_supply_pct: number | null; quality_holders: number | null; tracked_holders: number; method: string; detail: Record<string, any> }[]
   summary: Summary | null
@@ -97,7 +105,17 @@ export function LevelDetail({ data }: { data: Detail }) {
 export function PriceChart({ data }: { data: Detail }) {
   const chart = (data.chart ?? []).filter((c) => c[1] != null)
   const navPoints = chart.filter((c) => c[2] != null)
-  if (data.project.kind !== 'ownership' || !chart.length) return null
+  if (data.project.kind !== 'ownership') return null
+  // CoinGecko prices with the 01Resolved NAV over them; the 01Resolved chart until prices are collected
+  if (data.prices && data.prices.length > 1)
+    return (
+      <Card title="Price and NAV per token" aside="CoinGecko · 01Resolved">
+        <Suspense fallback={<div className="h-[420px] animate-pulse rounded-xl bg-surface md:h-[480px]" />}>
+          <PriceNavChart prices={data.prices} nav={data.navHistory ?? []} ticker={data.project.ticker} />
+        </Suspense>
+      </Card>
+    )
+  if (!chart.length) return null
   return (
     <Card title="Price and NAV per token" aside="3 months · 01Resolved">
       <LineChart
@@ -212,6 +230,9 @@ function ConvictionCard({ data }: { data: Detail }) {
   )
 }
 
+/** Created on chain but its decision market never opened (often relaunched later under the same title) */
+const neverLive = (x: Detail['proposals'][number]) => x.status === 'initiated'
+
 /** Latest decision markets, newest first */
 export function ProposalList({ proposals, compact }: { proposals: Detail['proposals']; compact?: boolean }) {
   return (
@@ -226,19 +247,26 @@ export function ProposalList({ proposals, compact }: { proposals: Detail['propos
                 <span
                   className={cx(
                     'mt-px inline-flex shrink-0 items-center rounded-full border border-line px-2 py-1 text-xs leading-none font-medium uppercase',
-                    x.status === 'live' ? 'bg-brand/10 text-brand-dark' : x.result === 'approved' ? 'bg-success/10 text-success' : x.result === 'rejected' ? 'bg-error/10 text-error' : 'bg-surface-hover text-muted',
+                    x.status === 'live' ? 'bg-brand/10 text-brand-dark' : neverLive(x) ? 'border-dashed bg-transparent text-muted' : x.result === 'approved' ? 'bg-success/10 text-success' : x.result === 'rejected' ? 'bg-error/10 text-error' : 'bg-surface-hover text-muted',
                   )}
                 >
-                  {x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : x.status}
+                  {x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : neverLive(x) ? 'never live' : x.status}
                 </span>
-                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className="text-[15px] leading-snug font-bold hover:underline">
+                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className={cx('text-[15px] leading-snug font-bold hover:underline', neverLive(x) && 'text-muted')}>
                   {x.title}
                 </a>
               </div>
               {!compact && (
                 <p className="mt-1.5 font-mono text-[12px] text-muted">
-                  {x.status === 'live' ? `closes ${fmtDate(x.ends_at, true)}` : fmtDate(x.ends_at)} · {fmtUsd(x.volume) ?? '—'} · {x.traders ?? '—'} {x.traders === 1 ? 'trader' : 'traders'}
-                  {x.spread != null && ` · pass/fail spread ${x.spread.toFixed(1)}%`}
+                  {neverLive(x) ? (
+                    `Initiated ${fmtDate(x.created_at)} · never went live: no vote, no trading`
+                  ) : (
+                    <>
+                      {x.status === 'live' ? `closes ${fmtDate(x.ends_at, true)}` : fmtDate(x.ends_at)} · {fmtUsd(x.volume) ?? '—'} · {x.traders ?? '—'}{' '}
+                      {x.traders === 1 ? 'trader' : 'traders'}
+                      {x.spread != null && ` · pass/fail spread ${x.spread.toFixed(1)}%`}
+                    </>
+                  )}
                 </p>
               )}
             </li>

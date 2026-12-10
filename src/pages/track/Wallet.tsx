@@ -26,7 +26,8 @@ export default function Wallet() {
   // Coins found in a wallet use the live balance; coins picked by hand use the typed amount
   const amountOf = (s: string) => (isGone(s) ? null : (holdings.bySlug[s]?.balance ?? user.positions?.[s]?.amount ?? null))
   // An amount typed by hand, not read from a wallet: shown as such, so it is never mistaken for a balance
-  const isManual = (s: string) => !holdings.bySlug[s] && !isGone(s) && user.positions?.[s]?.amount != null && user.positions[s].amount! > 0
+  // (decided only once the wallets have answered: until then every amount would look typed)
+  const isManual = (s: string) => (!wallets.length || !!holdings.data) && !holdings.bySlug[s] && !isGone(s) && user.positions?.[s]?.amount != null && user.positions[s].amount! > 0
   // Today's price when Spark has it, otherwise the dollar value 01Resolved gives for the wallet balance
   const valueOf = (p: ProjectRow) => {
     const a = amountOf(p.slug)

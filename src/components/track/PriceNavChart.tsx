@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ColorType, CrosshairMode, LineType, createChart, type IChartApi, type ISeriesApi, type Time } from 'lightweight-charts'
+import { ColorType, CrosshairMode, LineType, createChart, type ISeriesApi, type Time } from 'lightweight-charts'
 import { cx } from '../ui'
 import { fmtPct, fmtPrice } from '../../lib/track'
 
@@ -61,7 +61,6 @@ export function PriceNavChart({ prices, nav, ticker }: { prices: PriceRow[]; nav
   const [range, setRange] = useState<Range>('3M')
   const [hover, setHover] = useState<Bar | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  const chart = useRef<IChartApi | null>(null)
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme)
 
   const bars = useMemo(() => build(prices, nav, step, range), [prices, nav, step, range])
@@ -92,7 +91,6 @@ export function PriceNavChart({ prices, nav, ticker }: { prices: PriceRow[]; nav
       // The margin kept for the volume can reach below zero: no label there
       localization: { priceFormatter: (v: number) => (v < 0 ? '' : (fmtPrice(v) ?? '')) },
     })
-    chart.current = c
     const format = { type: 'price' as const, precision, minMove: 1 / 10 ** precision }
 
     let main: ISeriesApi<'Candlestick'> | ISeriesApi<'Area'>
@@ -114,10 +112,7 @@ export function PriceNavChart({ prices, nav, ticker }: { prices: PriceRow[]; nav
 
     const byTime = new Map(bars.map((b) => [b.time, b]))
     c.subscribeCrosshairMove((e) => setHover(e.time != null && e.seriesData.get(main) ? (byTime.get(String(e.time)) ?? null) : null))
-    return () => {
-      c.remove()
-      chart.current = null
-    }
+    return () => c.remove()
   }, [bars, kind, precision, theme])
 
   const premium = shown?.nav ? (shown.close / shown.nav - 1) * 100 : null

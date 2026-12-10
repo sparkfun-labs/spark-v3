@@ -3,9 +3,6 @@ import { Link } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { Card, Delta, Empty, ErrorNote, LineChart, Loading, Sourced, V } from '../../components/track/bits'
 import type { PriceRow } from '../../components/track/PriceNavChart'
-
-// The chart library is only loaded on a project page
-const PriceNavChart = lazy(() => import('../../components/track/PriceNavChart').then((m) => ({ default: m.PriceNavChart })))
 import {
   NA,
   SOURCES,
@@ -23,6 +20,9 @@ import {
   type Summary,
   type Theme,
 } from '../../lib/track'
+
+// The chart library is only loaded on a project page
+const PriceNavChart = lazy(() => import('../../components/track/PriceNavChart').then((m) => ({ default: m.PriceNavChart })))
 
 export type Detail = {
   project: {

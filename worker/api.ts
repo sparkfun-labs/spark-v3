@@ -145,7 +145,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       getCache(env, `distribution:${p.slug}`),
       crossHoldings(env, p.slug),
       env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(CASE WHEN noise IS NULL THEN 1 ELSE 0 END) AS kept FROM items WHERE slug = ? AND ts > ? GROUP BY source`).bind(p.slug, new Date(Date.now() - 7 * 86400000).toISOString()).all(),
-      env.DB.prepare('SELECT day, open, high, low, close, volume FROM price_daily WHERE slug = ? ORDER BY day').bind(p.slug).raw(),
+      // (empty until migration 0007 is applied: the page keeps the 01Resolved chart)
+      env.DB.prepare('SELECT day, open, high, low, close, volume FROM price_daily WHERE slug = ? ORDER BY day').bind(p.slug).raw().catch(() => []),
       getCache<[string, number | null, number | null, number | null, number | null][]>(env, `chartAll:${p.slug}`),
     ])
     // NAV per token since the ICO, one value per day (the last of the day): drawn over the price chart

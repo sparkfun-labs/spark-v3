@@ -45,8 +45,11 @@ async function mainPool(env: Env, budget: Budget, p: Project): Promise<Pool> {
   return pool
 }
 
+// Each coin is refreshed every 6 hours at most: ~5,000 calls a month for 42 coins, half the demo key's 10,000
+const REFRESH_MS = 6 * 3600 * 1000
+
 /**
- * Every 3 hours: today's and the last days' candles of the main pool. The first time for a coin,
+ * Every 6 hours (the task runs every 3, coins refreshed less than 6 hours ago are skipped): today's and the last days' candles of the main pool. The first time for a coin,
  * also the history: a year of daily closes across all markets, then the pool's daily candles over them.
  */
 export async function collectPrices(env: Env, budget: Budget, p: Project) {
@@ -54,6 +57,8 @@ export async function collectPrices(env: Env, budget: Budget, p: Project) {
   const pool = await mainPool(env, budget, p)
   const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM price_daily WHERE slug = ?').bind(p.slug).first<{ n: number }>()
   const backfill = !have?.n
+  const last = (await getCache<string>(env, `cgat:${p.slug}`))?.value
+  if (!backfill && last && Date.now() - Date.parse(last) < REFRESH_MS - 600_000) return { rows: 0, skipped: true }
   const rows: D1PreparedStatement[] = []
 
   if (backfill) {
@@ -73,6 +78,23 @@ export async function collectPrices(env: Env, budget: Budget, p: Project) {
     }
   }
 
+  // No DEX pool: the daily close across all markets keeps the coin current after the backfill
+  if (!backfill && !pool.pool) {
+    try {
+      const r = await cg<{ prices: [number, number][]; total_volumes: [number, number][] }>(env, budget, `/coins/solana/contract/${p.mint}/market_chart?vs_currency=usd&days=3&interval=daily`)
+      const vol = new Map((r.total_volumes ?? []).map(([t, v]) => [t, v]))
+      for (const [t, v] of (r.prices ?? []).slice(1))
+        rows.push(
+          env.DB.prepare(
+            `INSERT INTO price_daily (slug, day, close, volume, src) VALUES (?, ?, ?, ?, 'agg')
+             ON CONFLICT(slug, day) DO UPDATE SET close = excluded.close, volume = excluded.volume WHERE src = 'agg'`,
+          ).bind(p.slug, dayOf(t % (DAY * 1000) === 0 ? t / 1000 - 1 : t / 1000), v, vol.get(t) ?? null),
+        )
+    } catch (e) {
+      if (!(e instanceof HttpError && e.status === 404)) throw e
+    }
+  }
+
   if (pool.pool) {
     const r = await cg<any>(env, budget, `/onchain/networks/solana/pools/${pool.pool}/ohlcv/day?limit=${backfill ? 1000 : 4}&currency=usd&token=base`)
     for (const [t, o, h, l, c, v] of (r?.data?.attributes?.ohlcv_list ?? []) as number[][])
@@ -84,5 +106,6 @@ export async function collectPrices(env: Env, budget: Budget, p: Project) {
       )
   }
   await batchChunks(env, rows)
+  await putCache(env, `cgat:${p.slug}`, new Date().toISOString())
   return { rows: rows.length, backfill }
 }

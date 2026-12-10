@@ -128,7 +128,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const p = await env.DB.prepare('SELECT * FROM projects WHERE slug = ?').bind(hit[1]).first<Project>()
     if (!p) return err('unknown project', 404)
     const since30 = new Date(Date.now() - 30 * 86400000).toISOString()
-    const [metrics, history, proposals, conviction, summary, alerts, chart, tranches, pkg, treasury, revenues, expenses, growth, distribution, cross, counts] = await Promise.all([
+    const [metrics, history, proposals, conviction, summary, alerts, chart, tranches, pkg, treasury, revenues, expenses, growth, distribution, cross, counts, prices, chartAll] = await Promise.all([
       env.DB.prepare('SELECT * FROM metrics WHERE slug = ? ORDER BY ts DESC LIMIT 1').bind(p.slug).first(),
       env.DB.prepare('SELECT ts, price, nav, nav_as, premium_pct, holders FROM metrics WHERE slug = ? AND ts > ? ORDER BY ts').bind(p.slug, since30).all(),
       env.DB.prepare('SELECT * FROM proposals WHERE slug = ? ORDER BY created_at DESC LIMIT 12').bind(p.slug).all(),
@@ -145,7 +145,12 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       getCache(env, `distribution:${p.slug}`),
       crossHoldings(env, p.slug),
       env.DB.prepare(`SELECT source, COUNT(*) AS n, SUM(CASE WHEN noise IS NULL THEN 1 ELSE 0 END) AS kept FROM items WHERE slug = ? AND ts > ? GROUP BY source`).bind(p.slug, new Date(Date.now() - 7 * 86400000).toISOString()).all(),
+      env.DB.prepare('SELECT day, open, high, low, close, volume FROM price_daily WHERE slug = ? ORDER BY day').bind(p.slug).raw(),
+      getCache<[string, number | null, number | null, number | null, number | null][]>(env, `chartAll:${p.slug}`),
     ])
+    // NAV per token since the ICO, one value per day (the last of the day): drawn over the price chart
+    const navByDay = new Map<string, number>()
+    for (const c of chartAll?.value ?? chart?.value ?? []) if (c[2] != null) navByDay.set(c[0].slice(0, 10), c[2])
     const tr = treasury?.value
     const firstSnapshot = await env.DB.prepare('SELECT MIN(day) AS day FROM holder_snapshots WHERE slug = ?').bind(p.slug).first<{ day: string | null }>()
     const latestM = metrics as any
@@ -165,6 +170,8 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         metrics,
         history: history.results,
         chart: chart?.value ?? null,
+        prices,
+        navHistory: [...navByDay],
         proposals: proposals.results,
         conviction: conviction.results.map((c: any) => ({ ...c, detail: json(c.detail, {}) })),
         summary: summary ? { ...json<any>(summary.content, {}), createdAt: summary.created_at } : null,

@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { Card, Delta, Empty, ErrorNote, LineChart, Loading, Sourced, V } from '../../components/track/bits'
+import type { PriceRow } from '../../components/track/PriceNavChart'
+
+// The chart library is only loaded on a project page
+const PriceNavChart = lazy(() => import('../../components/track/PriceNavChart').then((m) => ({ default: m.PriceNavChart })))
 import {
   NA,
   SOURCES,
@@ -41,6 +45,10 @@ export type Detail = {
   }
   metrics: Record<string, any> | null
   chart: [string, number | null, number | null, number | null, number | null][] | null
+  /** Daily prices from CoinGecko, oldest first */
+  prices?: PriceRow[]
+  /** NAV per token from 01Resolved since the ICO, one value per day */
+  navHistory?: [string, number][]
   proposals: { pubkey: string; title: string; status: string; result: string | null; created_at: string; ends_at: string | null; volume: number | null; traders: number | null; spread: number | null; threshold: number | null }[]
   conviction: { day: string; lt_supply_pct: number | null; quality_holders: number | null; tracked_holders: number; method: string; detail: Record<string, any> }[]
   summary: Summary | null
@@ -97,7 +105,17 @@ export function LevelDetail({ data }: { data: Detail }) {
 export function PriceChart({ data }: { data: Detail }) {
   const chart = (data.chart ?? []).filter((c) => c[1] != null)
   const navPoints = chart.filter((c) => c[2] != null)
-  if (data.project.kind !== 'ownership' || !chart.length) return null
+  if (data.project.kind !== 'ownership') return null
+  // CoinGecko prices with the 01Resolved NAV over them; the 01Resolved chart until prices are collected
+  if (data.prices && data.prices.length > 1)
+    return (
+      <Card title="Price and NAV per token" aside="CoinGecko · 01Resolved">
+        <Suspense fallback={<div className="h-[420px] animate-pulse rounded-xl bg-surface md:h-[480px]" />}>
+          <PriceNavChart prices={data.prices} nav={data.navHistory ?? []} ticker={data.project.ticker} />
+        </Suspense>
+      </Card>
+    )
+  if (!chart.length) return null
   return (
     <Card title="Price and NAV per token" aside="3 months · 01Resolved">
       <LineChart

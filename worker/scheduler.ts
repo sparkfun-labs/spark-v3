@@ -3,6 +3,7 @@ import { Budget, OutOfBudget, day, hour, isoWeek, now, projects } from './lib'
 import { collectDaily, collectMetrics, collectProposals, snapshotHolders, syncCatalog, syncIcoWallets } from './sources/resolved'
 import { collectAccounts, collectSearch } from './sources/x'
 import { collectPublicChannel } from './sources/telegram'
+import { collectPrices } from './sources/coingecko'
 import { fillQueue, workQueue } from './sources/helius'
 import { processItems } from './process/clean'
 import { computeConviction } from './process/conviction'
@@ -37,6 +38,7 @@ export const TASKS: Task[] = [
   { name: 'metrics_catalog', period: '3h', scope: 'later', cost: 3, run: (env, b, p) => collectMetrics(env, b, p!) },
   { name: 'x_accounts', period: 'hour', scope: 'enabled', cost: 3, needs: (e) => !!e.TWITTERAPI_KEY, run: (env, b, p) => collectAccounts(env, b, p!) },
   { name: 'telegram_public', period: 'hour', scope: 'enabled', run: (env, b, p) => collectPublicChannel(env, b, p!) },
+  { name: 'prices', period: '3h', scope: 'catalog', cost: 3, needs: (e) => !!e.COINGECKO_API_KEY, run: (env, b, p) => collectPrices(env, b, p!) },
   { name: 'x_search', period: '3h', scope: 'enabled', needs: (e) => !!e.TWITTERAPI_KEY, run: (env, b, p) => collectSearch(env, b, p!) },
   { name: 'holders', period: 'day', at: 6, scope: 'enabled', cost: 2, run: (env, b, p) => snapshotHolders(env, b, p!) },
   { name: 'ico_wallets', period: 'week', scope: 'enabled', run: (env, b, p) => syncIcoWallets(env, b, p!) },

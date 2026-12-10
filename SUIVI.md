@@ -29,6 +29,7 @@ Toutes les clés sont des secrets du Worker (`wrangler secret put NOM`) et, en l
 | `RESOLVED_API_KEY` | 01Resolved (300 requêtes/min, expire le 31/12/2026) | en place |
 | `TWITTERAPI_KEY` | TwitterAPI.io : comptes projet et équipe, recherche X (0,15 $ pour 1 000 tweets, 0,00015 $ minimum par appel) | en place |
 | `HELIUS_API_KEY` | Helius | en place |
+| `COINGECKO_API_KEY` | CoinGecko : historique journalier des prix du graphique prix / NAV (clé démo gratuite : 30 appels/min, 10 000/mois, 1 an d'historique, ~6 mois de bougies par pool). Avec une clé payante, ajouter `COINGECKO_PRO=1` | **à ajouter** |
 | `ADMIN_TOKEN`, `INGEST_TOKEN` | admin du site, envoi des messages Telegram par le collecteur | générés, en place |
 | `ANTHROPIC_API_KEY` | résumés IA (Claude). Sans elle, résumé sans IA bien plus pauvre | en place |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | bot de notifications | **à ajouter** |

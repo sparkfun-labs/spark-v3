@@ -11,6 +11,7 @@ import {
   fmtPct,
   fmtPrice,
   fmtUsd,
+  isSold,
   shortAddr,
   useApi,
   useHoldings,
@@ -51,9 +52,14 @@ export default function Setup() {
   const [q, setQ] = useState('')
 
   // The saved wallets, with their balances, once the server has answered
+  // and coins sold since they were picked unticked (still in the list to tick back)
   useEffect(() => {
-    if (rows == null && saved.data) setRows(saved.data)
-  }, [rows, saved.data])
+    if (rows != null || !saved.data) return
+    setRows(saved.data)
+    const inWallets = new Set(saved.data.flatMap((w) => w.coins.map((c) => c.slug)))
+    if (saved.data.some((w) => w.error)) return
+    setPicked((cur) => Object.fromEntries(Object.entries(cur).filter(([s]) => !isSold(user.positions?.[s], inWallets.has(s)))))
+  }, [rows, saved.data, user.positions])
   const list = rows ?? []
 
   // What each coin weighs across the wallets in the list
@@ -161,7 +167,8 @@ export default function Setup() {
   const save = () => {
     const now = new Date().toISOString()
     const positions: Record<string, Position> = {}
-    for (const [s, d] of Object.entries(picked)) positions[s] = { amount: held[s] ? null : num(d.amount), addedAt: user.positions?.[s]?.addedAt ?? now }
+    for (const [s, d] of Object.entries(picked))
+      positions[s] = held[s] ? { amount: null, fromWallet: true, addedAt: user.positions?.[s]?.addedAt ?? now } : { amount: num(d.amount), addedAt: user.positions?.[s]?.addedAt ?? now }
     const wallets = demo ? [] : list.map((r) => r.wallet)
     update({ follows: Object.keys(picked), positions, wallets, wallet: wallets[0] ?? null, demo })
     nav('/app')

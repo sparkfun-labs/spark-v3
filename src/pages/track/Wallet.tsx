@@ -4,14 +4,14 @@ import { Link, Navigate } from 'react-router-dom'
 import { cx } from '../../components/ui'
 import { ErrorNote } from '../../components/track/bits'
 import { CoinIcon, ThemeTag } from '../../components/track/news'
-import { ago, fmtNum, fmtPct, fmtPrice, fmtUsd, shortAddr, shortDate, useApi, useHoldings, useUser, type ProjectRow } from '../../lib/track'
+import { ago, fmtNum, fmtPct, fmtPrice, fmtUsd, isSold, shortAddr, shortDate, useApi, useHoldings, useUser, type ProjectRow } from '../../lib/track'
 
 const tone = (v: number | null) => (v == null ? 'text-muted' : v >= 0 ? 'text-success' : 'text-error')
 
-type Slice = { p: ProjectRow; value: number }
+type Slice = { p: ProjectRow; value: number; manual: boolean }
 
 export default function Wallet() {
-  const { user, toggle } = useUser()
+  const { user, toggle, update } = useUser()
   const { data, error, reload } = useApi<ProjectRow[]>('/api/projects')
   const wallets = user.demo ? [] : (user.wallets ?? [])
   const holdings = useHoldings(wallets)
@@ -19,8 +19,14 @@ export default function Wallet() {
   if (!user.follows.length) return <Navigate to="/app/track" replace />
 
   const coins = (data ?? []).filter((p) => user.follows.includes(p.slug))
+  // Only once every wallet has answered: a failed sync must not look like a sale
+  const synced0 = wallets.length > 0 && !!holdings.data && !holdings.error && !holdings.data.some((w) => w.error)
+  const sold = synced0 ? coins.filter((p) => isSold(user.positions?.[p.slug], !!holdings.bySlug[p.slug])) : []
+  const isGone = (s: string) => sold.some((p) => p.slug === s)
   // Coins found in a wallet use the live balance; coins picked by hand use the typed amount
-  const amountOf = (s: string) => holdings.bySlug[s]?.balance ?? user.positions?.[s]?.amount ?? null
+  const amountOf = (s: string) => (isGone(s) ? null : (holdings.bySlug[s]?.balance ?? user.positions?.[s]?.amount ?? null))
+  // An amount typed by hand, not read from a wallet: shown as such, so it is never mistaken for a balance
+  const isManual = (s: string) => !holdings.bySlug[s] && !isGone(s) && user.positions?.[s]?.amount != null && user.positions[s].amount! > 0
   // Today's price when Spark has it, otherwise the dollar value 01Resolved gives for the wallet balance
   const valueOf = (p: ProjectRow) => {
     const a = amountOf(p.slug)
@@ -29,10 +35,18 @@ export default function Wallet() {
   }
 
   const slices: Slice[] = coins
-    .map((p) => ({ p, value: valueOf(p) ?? 0 }))
+    .map((p) => ({ p, value: valueOf(p) ?? 0, manual: isManual(p.slug) }))
     .filter((s) => s.value > 0)
     .sort((a, b) => b.value - a.value)
   const total = slices.reduce((n, s) => n + s.value, 0)
+  const typed = slices.reduce((n, s) => n + (s.manual ? s.value : 0), 0)
+  const stopSold = () => {
+    const gone = new Set(sold.map((p) => p.slug))
+    update({
+      follows: user.follows.filter((s) => !gone.has(s)),
+      positions: Object.fromEntries(Object.entries(user.positions ?? {}).filter(([s]) => !gone.has(s))),
+    })
+  }
 
   // Coins bought since the coins were picked: offered, never added silently
   const newcomers = (data ?? []).filter((p) => holdings.bySlug[p.slug] && !user.follows.includes(p.slug))
@@ -67,6 +81,7 @@ export default function Wallet() {
         <div>
           <p className="text-[clamp(1.75rem,3vw,2.25rem)] leading-none font-bold tabular-nums">{total ? fmtUsd(total) : '—'}</p>
           <p className="mt-2 text-xs font-medium text-muted uppercase">Total value</p>
+          {typed > 0 && wallets.length > 0 && <p className="mt-1 text-[12.5px] text-muted">Includes {fmtUsd(typed)} typed by hand</p>}
           {!total && data && <p className="mt-1 text-[12.5px] text-muted">Add a wallet or type amounts in Edit coins to see a total.</p>}
         </div>
         <div className="text-right">
@@ -82,6 +97,17 @@ export default function Wallet() {
       {(error || holdings.error) && (
         <div className="mt-5">
           <ErrorNote error={(error ?? holdings.error)!} retry={error ? reload : holdings.reload} />
+        </div>
+      )}
+
+      {sold.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-line bg-surface px-4 py-3 text-[14px]">
+          <span className="min-w-0 flex-1 text-ink/85">
+            No longer in your wallets: {sold.map((p) => p.name).join(', ')}
+          </span>
+          <button onClick={stopSold} className="shrink-0 font-bold text-brand hover:underline">
+            Stop tracking {sold.length > 1 ? `these ${sold.length}` : 'it'}
+          </button>
         </div>
       )}
 
@@ -121,9 +147,11 @@ export default function Wallet() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-bold md:text-[16px]">{c.name}</p>
                   <p className="truncate text-[12.5px] text-muted">
-                    {amount != null
-                      ? `${fmtNum(+amount.toFixed(2))} ${c.ticker ?? ''}${valueOf(c) != null ? ` · ${fmtUsd(valueOf(c))}` : ''}`
-                      : `Watching${c.ticker ? ` · $${c.ticker}` : ''}`}
+                    {isGone(c.slug)
+                      ? 'No longer in your wallets'
+                      : amount != null
+                        ? `${fmtNum(+amount.toFixed(2))} ${c.ticker ?? ''}${valueOf(c) != null ? ` · ${fmtUsd(valueOf(c))}` : ''}${isManual(c.slug) ? ' · typed by hand' : ''}`
+                        : `Watching${c.ticker ? ` · $${c.ticker}` : ''}`}
                   </p>
                 </div>
                 <div className="text-right md:min-w-[150px]">
@@ -222,7 +250,7 @@ function Allocation({ slices, total, onClose }: { slices: Slice[]; total: number
             </tr>
           </thead>
           <tbody>
-            {slices.map(({ p, value }) => {
+            {slices.map(({ p, value, manual }) => {
               const pct = (value / total) * 100
               return (
                 <tr key={p.slug} className="group">
@@ -230,6 +258,7 @@ function Allocation({ slices, total, onClose }: { slices: Slice[]; total: number
                     <div className="flex items-center gap-2.5">
                       <CoinIcon p={p} size={28} />
                       <span className="truncate font-bold">{p.name}</span>
+                      {manual && <span className="shrink-0 text-[12px] text-muted">typed by hand</span>}
                     </div>
                     {/* Bar length is relative to the largest coin; the track is the full width */}
                     <div className="mt-2 ml-[38px] h-2 overflow-hidden rounded-full bg-surface-hover" aria-hidden>
@@ -247,7 +276,7 @@ function Allocation({ slices, total, onClose }: { slices: Slice[]; total: number
             })}
           </tbody>
         </table>
-        <p className="mt-4 text-[12.5px] text-muted">Value at today's price. Coins without an amount are left out.</p>
+        <p className="mt-4 text-[12.5px] text-muted">Value at today's price. Coins without an amount are left out; amounts typed by hand are marked.</p>
       </div>
     </div>,
     document.body,

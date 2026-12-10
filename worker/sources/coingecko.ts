@@ -60,7 +60,8 @@ const REFRESH_MS = 6 * 3600 * 1000
  * also the history: a year of daily closes across all markets, then the pool's daily candles over them.
  */
 export async function collectPrices(env: Env, budget: Budget, p: Project) {
-  if (!p.mint) return
+  // Only ownership coins show the price/NAV chart
+  if (!p.mint || p.kind !== 'ownership') return
   const pool = await mainPool(env, budget, p)
   const have = await env.DB.prepare('SELECT COUNT(*) AS n FROM price_daily WHERE slug = ?').bind(p.slug).first<{ n: number }>()
   const backfill = !have?.n

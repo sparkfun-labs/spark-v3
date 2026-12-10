@@ -96,7 +96,8 @@ export async function collectPrices(env: Env, budget: Budget, p: Project) {
   }
 
   if (pool.pool) {
-    const r = await cg<any>(env, budget, `/onchain/networks/solana/pools/${pool.pool}/ohlcv/day?limit=${backfill ? 1000 : 4}&currency=usd&token=base`)
+    // The coin's own candles, whichever side of the pool it is on (token=base would give the other token's when the coin is quoted)
+    const r = await cg<any>(env, budget, `/onchain/networks/solana/pools/${pool.pool}/ohlcv/day?limit=${backfill ? 1000 : 4}&currency=usd&token=${p.mint}`)
     for (const [t, o, h, l, c, v] of (r?.data?.attributes?.ohlcv_list ?? []) as number[][])
       rows.push(
         env.DB.prepare(

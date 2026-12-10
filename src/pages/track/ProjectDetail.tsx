@@ -212,6 +212,9 @@ function ConvictionCard({ data }: { data: Detail }) {
   )
 }
 
+/** Created on chain but its decision market never opened (often relaunched later under the same title) */
+const neverLive = (x: Detail['proposals'][number]) => x.status === 'initiated'
+
 /** Latest decision markets, newest first */
 export function ProposalList({ proposals, compact }: { proposals: Detail['proposals']; compact?: boolean }) {
   return (
@@ -226,19 +229,26 @@ export function ProposalList({ proposals, compact }: { proposals: Detail['propos
                 <span
                   className={cx(
                     'mt-px inline-flex shrink-0 items-center rounded-full border border-line px-2 py-1 text-xs leading-none font-medium uppercase',
-                    x.status === 'live' ? 'bg-brand/10 text-brand-dark' : x.result === 'approved' ? 'bg-success/10 text-success' : x.result === 'rejected' ? 'bg-error/10 text-error' : 'bg-surface-hover text-muted',
+                    x.status === 'live' ? 'bg-brand/10 text-brand-dark' : neverLive(x) ? 'border-dashed bg-transparent text-muted' : x.result === 'approved' ? 'bg-success/10 text-success' : x.result === 'rejected' ? 'bg-error/10 text-error' : 'bg-surface-hover text-muted',
                   )}
                 >
-                  {x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : x.status}
+                  {x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : neverLive(x) ? 'never live' : x.status}
                 </span>
-                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className="text-[15px] leading-snug font-bold hover:underline">
+                <a href={`https://solscan.io/account/${x.pubkey}`} target="_blank" rel="noreferrer" className={cx('text-[15px] leading-snug font-bold hover:underline', neverLive(x) && 'text-muted')}>
                   {x.title}
                 </a>
               </div>
               {!compact && (
                 <p className="mt-1.5 font-mono text-[12px] text-muted">
-                  {x.status === 'live' ? `closes ${fmtDate(x.ends_at, true)}` : fmtDate(x.ends_at)} · {fmtUsd(x.volume) ?? '—'} · {x.traders ?? '—'} {x.traders === 1 ? 'trader' : 'traders'}
-                  {x.spread != null && ` · pass/fail spread ${x.spread.toFixed(1)}%`}
+                  {neverLive(x) ? (
+                    `Initiated ${fmtDate(x.created_at)} · never went live: no vote, no trading`
+                  ) : (
+                    <>
+                      {x.status === 'live' ? `closes ${fmtDate(x.ends_at, true)}` : fmtDate(x.ends_at)} · {fmtUsd(x.volume) ?? '—'} · {x.traders ?? '—'}{' '}
+                      {x.traders === 1 ? 'trader' : 'traders'}
+                      {x.spread != null && ` · pass/fail spread ${x.spread.toFixed(1)}%`}
+                    </>
+                  )}
                 </p>
               )}
             </li>

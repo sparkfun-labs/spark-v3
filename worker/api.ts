@@ -51,23 +51,6 @@ type Card = { theme: string; title: string; bullets: string[]; sources: string[]
 const proposalStatus = (x: any) => (x.status === 'live' ? 'live' : x.result === 'approved' ? 'passed' : x.result === 'rejected' ? 'failed' : x.status)
 const usd = (v: number | null) => (v == null ? 'volume not available' : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e3 ? `$${(v / 1e3).toFixed(1)}k` : `$${v.toFixed(0)}`)
 
-/**
- * One row per proposal title. A proposal relaunched with the same title (often after a first
- * attempt that never traded) is a new pubkey: keep the attempt that went furthest, then the newest.
- * Expects rows newest first; keeps that order.
- */
-const STAGE: Record<string, number> = { resolved: 3, live: 2 }
-function uniqueProposals<T extends { title?: string | null; status?: string | null; slug?: string }>(rows: T[]): T[] {
-  const best = new Map<string, T>()
-  const key = (x: T) => `${x.slug ?? ''}|${(x.title ?? '').trim().toLowerCase()}`
-  for (const x of rows) {
-    const k = key(x)
-    const cur = best.get(k)
-    if (!cur || (STAGE[x.status ?? ''] ?? 1) > (STAGE[cur.status ?? ''] ?? 1)) best.set(k, x)
-  }
-  return rows.filter((x) => best.get(key(x)) === x)
-}
-
 /** Governance card built from a proposal: used for coins without an AI summary */
 function proposalCard(x: any): Card {
   const st = proposalStatus(x)
@@ -123,7 +106,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       const c = summaryCards(json(r.content, {}))[0]
       if (c) latest.set(r.slug, c)
     }
-    for (const x of uniqueProposals(props.results)) if (!latest.has(x.slug)) latest.set(x.slug, proposalCard(x))
+    for (const x of props.results) if (!latest.has(x.slug)) latest.set(x.slug, proposalCard(x))
     const votes = new Map(live.results.map((r: any) => [r.slug, r.n as number]))
     return ok(
       results.map((r) => ({
@@ -168,8 +151,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const latestM = metrics as any
     const weekAgo = latestM ? [...(history.results as any[])].reverse().find((h) => Date.parse(h.ts) <= Date.parse(latestM.ts) - 7 * 86400000) : null
     const content = summary ? json<any>(summary.content, {}) : null
-    const uniqueProps = uniqueProposals(proposals.results as any[])
-    const recentProposals = uniqueProps.filter((x) => (x.ends_at ?? x.created_at) > since30 || x.status === 'live')
+    const recentProposals = (proposals.results as any[]).filter((x) => (x.ends_at ?? x.created_at) > since30 || x.status === 'live')
     let news = summaryCards(content)
     if (!news.length) news = recentProposals.slice(0, 4).map(proposalCard)
     return ok(
@@ -183,7 +165,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
         metrics,
         history: history.results,
         chart: chart?.value ?? null,
-        proposals: uniqueProps,
+        proposals: proposals.results,
         conviction: conviction.results.map((c: any) => ({ ...c, detail: json(c.detail, {}) })),
         summary: summary ? { ...json<any>(summary.content, {}), createdAt: summary.created_at } : null,
         alerts: alerts.results,
